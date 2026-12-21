@@ -5,15 +5,15 @@ packages:
   - python3-venv
 
 write_files:
-  - path: /opt/task-manager/app.py
+  - path: /opt/task-manager/backend/app.py
     permissions: "0644"
     encoding: b64
     content: ${base64encode(app_source)}
-  - path: /opt/task-manager/requirements.txt
+  - path: /opt/task-manager/backend/requirements.txt
     permissions: "0644"
     encoding: b64
     content: ${base64encode(requirements_source)}
-  - path: /opt/task-manager/static/index.html
+  - path: /opt/task-manager/frontend/index.html
     permissions: "0644"
     encoding: b64
     content: ${base64encode(index_source)}
@@ -33,7 +33,7 @@ write_files:
       Environment=YDB_DATABASE=${ydb_database}
       Environment=YDB_METADATA_CREDENTIALS=1
       Environment=STATIC_BASE_URL=${static_base}
-      ExecStart=/opt/task-manager/.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 app:app
+      ExecStart=/opt/task-manager/.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 backend.app:app
       Restart=always
       RestartSec=5
 
@@ -42,6 +42,6 @@ write_files:
 
 runcmd:
   - [sh, -c, "python3 -m venv /opt/task-manager/.venv"]
-  - [sh, -c, "/opt/task-manager/.venv/bin/pip install --disable-pip-version-check -r /opt/task-manager/requirements.txt"]
+  - [sh, -c, "/opt/task-manager/.venv/bin/pip install --disable-pip-version-check -r /opt/task-manager/backend/requirements.txt"]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, task-manager.service]

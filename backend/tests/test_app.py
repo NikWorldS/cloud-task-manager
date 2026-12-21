@@ -1,6 +1,6 @@
 import pytest
 
-import app as app_module
+from backend import app as app_module
 
 
 class MemoryRepository:
@@ -185,3 +185,25 @@ def test_update_validation(client, payload):
     created = client.post("/api/tasks", json={"title": "Valid task"})
     task_id = created.get_json()["id"]
     assert client.put(f"/api/tasks/{task_id}", json=payload).status_code == 400
+
+
+def test_local_frontend(client, monkeypatch):
+    monkeypatch.delenv("STATIC_BASE_URL", raising=False)
+    html = client.get("/").get_data(as_text=True)
+    for path in ("/static/css/app.css", "/static/js/app.js", "/static/images/cloud.svg"):
+        assert path in html
+        with client.get(path) as response:
+            assert response.status_code == 200
+            assert response.data
+
+
+def test_vm_metadata_credentials(monkeypatch):
+    from ydb.iam import MetadataUrlCredentials
+
+    monkeypatch.delenv("YDB_SERVICE_ACCOUNT_KEY_FILE_CREDENTIALS", raising=False)
+    monkeypatch.delenv("YDB_ANONYMOUS_CREDENTIALS", raising=False)
+    monkeypatch.setenv("YDB_METADATA_CREDENTIALS", "1")
+    # Exercise SDK initialization without contacting the VM metadata service.
+    monkeypatch.setattr(MetadataUrlCredentials, "_refresh", lambda self: None)
+    credentials = app_module.ydb.credentials_from_env_variables()
+    assert isinstance(credentials, MetadataUrlCredentials)

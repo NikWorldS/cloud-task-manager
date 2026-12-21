@@ -15,7 +15,7 @@ resource "yandex_storage_bucket" "static" {
 resource "yandex_storage_object" "css" {
   bucket       = yandex_storage_bucket.static.bucket
   key          = "css/app.css"
-  source       = "${path.module}/../static/css/app.css"
+  source       = "${path.module}/../frontend/css/app.css"
   content_type = "text/css"
   acl          = "public-read"
 }
@@ -23,7 +23,7 @@ resource "yandex_storage_object" "css" {
 resource "yandex_storage_object" "js" {
   bucket       = yandex_storage_bucket.static.bucket
   key          = "js/app.js"
-  source       = "${path.module}/../static/js/app.js"
+  source       = "${path.module}/../frontend/js/app.js"
   content_type = "application/javascript"
   acl          = "public-read"
 }
@@ -31,7 +31,7 @@ resource "yandex_storage_object" "js" {
 resource "yandex_storage_object" "image" {
   bucket       = yandex_storage_bucket.static.bucket
   key          = "images/cloud.svg"
-  source       = "${path.module}/../static/images/cloud.svg"
+  source       = "${path.module}/../frontend/images/cloud.svg"
   content_type = "image/svg+xml"
   acl          = "public-read"
 }

@@ -1,13 +1,15 @@
 import os
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from flask import Flask, jsonify, request
 
 import ydb
 
 
-app = Flask(__name__)
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="/static")
 
 
 def utc_now():
@@ -189,8 +191,8 @@ def ensure_repository():
 
 @app.get("/")
 def index():
-    static_base = os.environ.get("STATIC_BASE_URL", "").rstrip("/")
-    html = app.open_resource("static/index.html").read().decode("utf-8")
+    static_base = (os.environ.get("STATIC_BASE_URL") or app.static_url_path).rstrip("/")
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
     return html.replace("__STATIC_BASE_URL__", static_base)
 
 

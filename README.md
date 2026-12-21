@@ -4,7 +4,7 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 
 ## Stack
 
-- Python 3.11+ and Flask
+- Python 3.10+ and Flask 3.1.2
 - Gunicorn
 - Yandex Managed Database for YDB Serverless
 - Yandex Compute VM
@@ -14,6 +14,14 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 - Yandex Monium
 - Terraform
 - pytest
+
+## Project layout
+
+- `frontend/` contains the HTML page, styles, JavaScript and images.
+- `backend/` contains the Flask API, Python dependencies and tests.
+- `terraform/` provisions the infrastructure and packages both directories.
+
+Run Python commands from the repository root. Without `STATIC_BASE_URL`, Flask serves local assets at `/static/`. Live CRUD still requires YDB.
 
 ## Architecture
 
@@ -31,11 +39,11 @@ Compute VM -> YDB Serverless (task CRUD)
   +-- public CSS / JS / SVG <- Yandex Object Storage
 ```
 
-Only static assets in `static/css`, `static/js`, and `static/images` are public. The VM runs the server and YDB credentials are supplied through its attached service account. Do not publish the Flask source, YDB credentials, Terraform state, or `.tfvars`.
+Only static assets in `frontend/css`, `frontend/js`, and `frontend/images` are public. The VM runs the server and YDB credentials are supplied through its attached service account. Do not publish the Flask source, YDB credentials, Terraform state, or `.tfvars`.
 
 ## Local prerequisites
 
-- Python 3.11+
+- Python 3.10+
 - A YDB endpoint and database for live YDB runs
 - YDB credentials via environment variables or the VM metadata service
 - A Yandex Cloud account for deployment
@@ -51,8 +59,8 @@ Create a virtual environment and install dependencies with the normal platform-s
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-pytest -q
+python -m pip install -r backend/requirements-dev.txt
+python -m pytest -q
 ```
 
 PowerShell activation policy may require your existing environment to allow local scripts. Alternatively, run `.venv\Scripts\python.exe` directly.
@@ -69,7 +77,7 @@ $env:STATIC_BASE_URL = "https://storage.yandexcloud.net/<bucket>"
 Then run the Flask development server:
 
 ```powershell
-$env:FLASK_APP = "app.py"
+$env:FLASK_APP = "backend.app"
 $env:FLASK_DEBUG = "1"
 .venv\Scripts\python.exe -m flask run --host=127.0.0.1 --port=8080
 ```
@@ -83,7 +91,7 @@ export STATIC_BASE_URL="https://storage.yandexcloud.net/<bucket>"
 export PORT=8080
 # Prefer metadata credentials on the Yandex VM. Local Linux runs may instead use
 # the YDB SDK environment credential variables supported by ydb.credentials_from_env_variables().
-.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 app:app
+.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 backend.app:app
 ```
 
 Open `http://127.0.0.1:8080`. Local unit tests replace YDB with an in-memory repository.
@@ -97,7 +105,7 @@ All infrastructure is in [`terraform/`](terraform/). This is the only Terraform 
 3. Authenticate the Yandex provider with `YC_TOKEN`, or supply the optional `iam_token` variable.
 4. Configure separate Object Storage S3 credentials for `yandex_storage_object` resources. The provider's storage S3 authentication is separate from `YC_TOKEN`. Use a Yandex Cloud provider shared credentials file or the provider storage credential variables documented for the pinned provider version. Never put 
 cess keys or secrets in `terraform.tfvars`, source control, or Terraform state where avoidable.
-5. Run `terraform init`, `terraform validate`, `terraform plan`, and `terraform apply`.
+5. From `terraform/`, run `terraform init`, `terraform validate`, `terraform plan`, and `terraform apply`.
 6. Use the `alb_public_address` output.
 
 Keep `terraform.tfvars` and `.terraform` out of source control. The example and ignore rules prevent credential and state leakage.
@@ -159,7 +167,7 @@ Before applying, a maintainer must run `terraform init` and `terraform validate`
 Сопоставьте требования курса с функциями приложения и облачными сервисами; составьте список того, что ещё не выполнено. Зафиксируйте фактические результаты отдельно от планов: на момент описания в Verification status развёртывание и интеграции в Yandex Cloud не были проверены.
 
 ### 2. Проверить приложение локально
-Подготовьте Python 3.11+, создайте .venv, установите requirements-dev.txt и выполните pytest -q по разделу Run locally. Запишите результат и исправьте ошибки. Unit-тесты используют память, поэтому их успех не подтверждает работу настоящей YDB.
+Подготовьте Python 3.10+, создайте .venv, установите backend/requirements-dev.txt и выполните python -m pytest -q по разделу Run locally. Запишите результат и исправьте ошибки. Unit-тесты используют память, поэтому их успех не подтверждает работу настоящей YDB.
 
 Для локального запуска с YDB подготовьте endpoint и путь базы, временные учётные данные и STATIC_BASE_URL; запустите Flask по инструкции выше. Проверьте страницу, создание, просмотр, изменение, отметку выполнения и удаление задач, а также некорректный ввод.
 

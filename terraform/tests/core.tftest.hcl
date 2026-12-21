@@ -22,6 +22,33 @@ run "bootstrap" {
   command = apply
 
   assert {
+    condition = (
+      alltrue([for rule in yandex_vpc_security_group.vm.ingress : rule.port != 22]) &&
+      !can(yamldecode(local.cloud_init).ssh_authorized_keys) &&
+      yamldecode(local.cloud_init).ssh_pwauth == false
+    )
+    error_message = "SSH must be closed by default."
+  }
+  assert {
+    condition = (
+      yandex_ydb_database_serverless.tasks.deletion_protection &&
+      yandex_ydb_database_iam_member.vm_ydb_editor.database_id == yandex_ydb_database_serverless.tasks.id &&
+      yandex_ydb_database_iam_member.vm_ydb_editor.member == "serviceAccount:${yandex_iam_service_account.vm.id}"
+    )
+    error_message = "Protect the database and scope the VM role to it."
+  }
+  assert {
+    condition = (
+      startswith(one(yamldecode(local.cloud_init).runcmd), "set -eu") &&
+      strcontains(one(yamldecode(local.cloud_init).runcmd), "pip check") &&
+      anytrue([for f in yamldecode(local.cloud_init).write_files :
+        f.path == "/etc/systemd/system/task-manager.service" && strcontains(f.content, "User=task-manager")
+      ])
+    )
+    error_message = "Fail fast on installation errors and run the service without root."
+  }
+
+  assert {
     condition     = strcontains(local.cloud_init, "YDB_ENDPOINT=grpcs://ydb.example.test:2135") && strcontains(local.cloud_init, "YDB_DATABASE=/ru-central1/test/tasks")
     error_message = "The VM needs a TLS endpoint and a separate database path."
   }
@@ -68,6 +95,31 @@ run "redeploy" {
     condition     = output.vm_id != run.bootstrap.vm_id && output.ydb_database == run.bootstrap.ydb_database
     error_message = "Changing cloud-init should replace the VM and preserve the database path."
   }
+}
+
+run "ssh_access" {
+  command = apply
+  variables {
+    subnet_cidr    = "10.24.0.0/24"
+    ssh_admin_cidr = "203.0.113.10/32"
+    ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA test"
+  }
+  assert {
+    condition = (
+      one(yamldecode(local.cloud_init).ssh_authorized_keys) == var.ssh_public_key &&
+      toset(one([for rule in yandex_vpc_security_group.vm.ingress : rule.v4_cidr_blocks if rule.port == 22])) == toset([var.subnet_cidr, var.ssh_admin_cidr])
+    )
+    error_message = "SSH must use the configured key, subnet and trusted IP."
+  }
+}
+
+run "reject_open_ssh" {
+  command = plan
+  variables {
+    ssh_public_key = "invalid"
+    ssh_admin_cidr = "0.0.0.0/0"
+  }
+  expect_failures = [var.ssh_public_key, var.ssh_admin_cidr]
 }
 
 run "reject_bad_inputs" {

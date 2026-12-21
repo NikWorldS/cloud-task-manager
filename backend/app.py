@@ -10,6 +10,7 @@ if __name__ == "__main__" and not __package__:
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backend.audit import audit_tasks
 from backend.config import FRONTEND, ROOT, settings
 from backend.repositories import register_repository
 from backend.repositories.task_repository import YdbTaskRepository
@@ -25,6 +26,7 @@ def create_app(repository_factory=None):
         return YdbTaskRepository(app.config["YDB_ENDPOINT"], app.config["YDB_DATABASE"])
 
     register_repository(app, repository_factory or connect)
+    app.cli.add_command(audit_tasks)
     app.register_blueprint(tasks)
     app.register_blueprint(health)
 

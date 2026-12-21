@@ -37,6 +37,29 @@ a boolean `completed`, or both. Omitted fields stay unchanged. Nulls, unknown
 fields and empty updates return 400. Unsupported content types return 415.
 API errors contain an `error` string and schema violations include `details`.
 
+### YDB integrity checks
+
+The readiness probe reads the task columns with LIMIT 1. It accepts an empty table.
+Updates and deletes read and write in one serializable transaction, including on retries.
+Use a separate test database for a live CRUD check. The unit suite exercises the SDK
+parameter converter but simulates sessions and transaction conflicts.
+
+Before serving an existing database, back it up and run the following from the project
+root with the intended YDB environment. The audit lists invalid IDs and field names.
+The first connection may initialize a missing table. Scanning does not change rows.
+
+```sh
+python -m flask --app backend.app audit-tasks
+python -m flask --app backend.app audit-tasks --repair-id <id> --completed false
+python -m flask --app backend.app audit-tasks
+```
+
+Replace the example ID and field with verified values from the backup. Repair accepts
+--title, --completed and --created-at (with time zone). It refreshes updated_at and
+refuses to overwrite healthy rows or save an invalid result. Restore invalid primary
+keys separately from backup. Keep the strict list response contract and resolve all
+audit errors before deployment. A malformed row can still block the list until repaired.
+
 ## Architecture
 
 ```text

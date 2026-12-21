@@ -245,4 +245,7 @@ def delete_task(task_id):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))
+    from flask.cli import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", load_defaults=False)
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8080")), load_dotenv=False)

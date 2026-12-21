@@ -1,7 +1,6 @@
-from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -28,8 +27,8 @@ class TaskUpdate(TaskInput):
 
 
 class TaskResponse(BaseModel):
-    id: str
-    title: str
+    id: str = Field(min_length=1)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     completed: StrictBool
-    created_at: datetime
-    updated_at: datetime
+    created_at: AwareDatetime
+    updated_at: AwareDatetime

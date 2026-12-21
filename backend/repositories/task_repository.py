@@ -2,6 +2,36 @@ import uuid
 from datetime import datetime, timezone
 
 import ydb
+from pydantic import ValidationError
+
+from backend.schemas.task import TaskCreate, TaskResponse, TaskUpdate
+
+SELECT_TASKS = "SELECT id, title, completed, created_at, updated_at FROM tasks"
+SELECT_ONE = "DECLARE $id AS Utf8; " + SELECT_TASKS + " WHERE id = $id;"
+DELETE_ONE = "DECLARE $id AS Utf8; DELETE FROM tasks WHERE id = $id;"
+DECLARE = """
+    DECLARE $id AS Utf8;
+    DECLARE $title AS Utf8;
+    DECLARE $completed AS Bool;
+    DECLARE $created_at AS Utf8;
+    DECLARE $updated_at AS Utf8;
+"""
+INSERT_ONE = DECLARE + """
+    INSERT INTO tasks (id, title, completed, created_at, updated_at)
+    VALUES ($id, $title, $completed, $created_at, $updated_at);
+"""
+UPDATE_ONE = DECLARE + """
+    UPDATE tasks SET title = $title, completed = $completed,
+        created_at = $created_at, updated_at = $updated_at WHERE id = $id;
+"""
+
+
+def parameters(row):
+    # Prepared Table API queries expect native Python values.
+    TaskResponse.model_validate(row)
+    if not all(isinstance(row[key], str) for key in ("created_at", "updated_at")):
+        raise ValueError("Expected timestamp strings")
+    return {"$" + key: value for key, value in row.items()}
 
 
 def utc_now():
@@ -59,96 +89,67 @@ class YdbTaskRepository:
         self.pool.retry_operation_sync(create_table)
 
     def check(self):
-        result = self.execute("SELECT 1 AS ready;")
-        return len(result[0].rows) == 1
+        self.execute(SELECT_TASKS + " LIMIT 1;")
+        return True  # A successful read of an empty table is healthy.
 
     def list(self):
-        result = self.execute(
-            "SELECT id, title, completed, created_at, updated_at FROM tasks"
-        )
-        return [dict(row) for row in result[0].rows]
+        return [dict(row) for row in self.execute(SELECT_TASKS)[0].rows]
 
     def get(self, task_id):
-        result = self.execute(
-            """
-            DECLARE $id AS Utf8;
-            SELECT id, title, completed, created_at, updated_at
-            FROM tasks WHERE id = $id;
-            """,
-            {
-                "$id": ydb.TypedValue(task_id, ydb.PrimitiveType.Utf8),
-            },
-        )
-        rows = result[0].rows
+        rows = self.execute(SELECT_ONE, {"$id": task_id})[0].rows
         return dict(rows[0]) if rows else None
 
     def create(self, title):
         now = utc_now()
-        task_id = str(uuid.uuid4())
         task = {
-            "id": task_id,
-            "title": title,
+            "id": str(uuid.uuid4()),
+            "title": TaskCreate(title=title).title,
             "completed": False,
             "created_at": now,
             "updated_at": now,
         }
-        self.execute(
-            """
-            DECLARE $id AS Utf8;
-            DECLARE $title AS Utf8;
-            DECLARE $completed AS Bool;
-            DECLARE $created_at AS Utf8;
-            DECLARE $updated_at AS Utf8;
-            UPSERT INTO tasks (id, title, completed, created_at, updated_at)
-            VALUES ($id, $title, $completed, $created_at, $updated_at);
-            """,
-            {
-                "$id": ydb.TypedValue(task_id, ydb.PrimitiveType.Utf8),
-                "$title": ydb.TypedValue(title, ydb.PrimitiveType.Utf8),
-                "$completed": ydb.TypedValue(False, ydb.PrimitiveType.Bool),
-                "$created_at": ydb.TypedValue(now, ydb.PrimitiveType.Utf8),
-                "$updated_at": ydb.TypedValue(now, ydb.PrimitiveType.Utf8),
-            },
-        )
+        self.execute(INSERT_ONE, parameters(task))
         return task
 
-    def update(self, task_id, title=None, completed=None):
-        existing = self.get(task_id)
-        if not existing:
-            return None
+    def _modify(self, task_id, change):
+        # Retry the entire read/write pair so every attempt reads a fresh row.
+        def operation(session):
+            read = session.prepare(SELECT_ONE)
+            write = session.prepare(DELETE_ONE if change is None else UPDATE_ONE)
+            key = {"$id": task_id}
+            with session.transaction(ydb.SerializableReadWrite()) as tx:
+                rows = tx.execute(read, key)[0].rows
+                if not rows:
+                    tx.rollback()
+                    return None
+                task = dict(rows[0])
+                if change is None:
+                    values = key
+                else:
+                    task.update(change(task), updated_at=utc_now())
+                    values = parameters(task)
+                tx.execute(write, values, commit_tx=True)
+                return task
 
-        title = existing["title"] if title is None else title
-        completed = existing["completed"] if completed is None else bool(completed)
-        now = utc_now()
-        self.execute(
-            """
-            DECLARE $id AS Utf8;
-            DECLARE $title AS Utf8;
-            DECLARE $completed AS Bool;
-            DECLARE $created_at AS Utf8;
-            DECLARE $updated_at AS Utf8;
-            UPSERT INTO tasks (id, title, completed, created_at, updated_at)
-            VALUES ($id, $title, $completed, $created_at, $updated_at);
-            """,
-            {
-                "$id": ydb.TypedValue(task_id, ydb.PrimitiveType.Utf8),
-                "$title": ydb.TypedValue(title, ydb.PrimitiveType.Utf8),
-                "$completed": ydb.TypedValue(completed, ydb.PrimitiveType.Bool),
-                "$created_at": ydb.TypedValue(existing["created_at"], ydb.PrimitiveType.Utf8),
-                "$updated_at": ydb.TypedValue(now, ydb.PrimitiveType.Utf8),
-            },
-        )
-        existing.update(title=title, completed=completed, updated_at=now)
-        return existing
+        return self.pool.retry_operation_sync(operation)
+
+    def update(self, task_id, **changes):
+        patch = TaskUpdate.model_validate(changes).model_dump(exclude_unset=True)
+        return self._modify(task_id, lambda task: patch)
 
     def delete(self, task_id):
-        if not self.get(task_id):
-            return False
-        self.execute(
-            """
-            DECLARE $id AS Utf8;
-            DELETE FROM tasks WHERE id = $id;
-            """,
-            {"$id": ydb.TypedValue(task_id, ydb.PrimitiveType.Utf8)},
-        )
-        return True
+        return self._modify(task_id, None) is not None
+
+    def repair(self, task_id, changes):
+        """Only repair invalid records, never replace a healthy concurrent edit."""
+        if changes.keys() - {"title", "completed", "created_at"}:
+            raise ValueError("Invalid repair fields")
+
+        def restore(task):
+            try:
+                TaskResponse.model_validate(task)
+            except ValidationError:
+                return changes
+            raise ValueError("Task is already valid")
+
+        return self._modify(task_id, restore)

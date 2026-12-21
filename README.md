@@ -65,36 +65,36 @@ python -m pytest -q
 
 PowerShell activation policy may require your existing environment to allow local scripts. Alternatively, run `.venv\Scripts\python.exe` directly.
 
-### Local configuration
-
-From the project root, copy the template once if the file is missing.
+For a live YDB-backed local run on Windows, set:
 
 ```powershell
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
+$env:YDB_ENDPOINT = "<serverless-ydb-grpc-endpoint>"
+$env:YDB_DATABASE = "<database-path>"
+$env:YDB_ACCESS_TOKEN_CREDENTIALS = "<short-lived-ydb-token>"
+$env:STATIC_BASE_URL = "https://storage.yandexcloud.net/<bucket>"
 ```
 
-Edit the root `.env` locally. Never commit tokens or put this file in `frontend/`.
-Existing environment variables take priority. Restart the process after changes.
-
-| Variable | Purpose |
-| --- | --- |
-| `YDB_ENDPOINT` | YDB gRPC endpoint including scheme and port, e.g. `grpcs://<host>:2135`. |
-| `YDB_DATABASE` | Database path from the connection settings, e.g. `/ru-central1/<folder>/<database>`. |
-| `YDB_ACCESS_TOKEN_CREDENTIALS` | Uncomment for Serverless and supply a short-lived IAM token. Refresh when expired. |
-| `YDB_ANONYMOUS_CREDENTIALS` | Set to `1` only for a separately running local YDB that accepts anonymous requests. Use one authentication mode at a time. |
-| `PORT` | Local port for `python -m backend.app`, default `8080`. |
-| `FLASK_DEBUG` | Optional local debug mode, off by default. |
-| `STATIC_BASE_URL` | Leave blank for local assets or set a public HTTPS asset base URL. |
-
-Run from the repository root with the development dependencies installed.
+Then run the Flask development server:
 
 ```powershell
-.venv\Scripts\python.exe -m backend.app
+$env:FLASK_APP = "backend.app"
+$env:FLASK_DEBUG = "1"
+.venv\Scripts\python.exe -m flask run --host=127.0.0.1 --port=8080
 ```
 
-Open `http://127.0.0.1:8080/`. Without YDB, the page and assets load but task operations fail and `/health` returns 503. Unit tests use in-memory storage. The browser calls the same origin and needs no separate environment file.
+The development server is for Windows/local use. On Linux/VM deployments, Gunicorn is the viable production command:
 
-On the VM, Cloud-init sets `YDB_METADATA_CREDENTIALS=1` to use the attached service account. Gunicorn reads the service environment and binds to port 8080. Do not upload the local `.env` to the VM.
+```bash
+export YDB_ENDPOINT="<serverless-ydb-grpc-endpoint>"
+export YDB_DATABASE="<database-path>"
+export STATIC_BASE_URL="https://storage.yandexcloud.net/<bucket>"
+export PORT=8080
+# Prefer metadata credentials on the Yandex VM. Local Linux runs may instead use
+# the YDB SDK environment credential variables supported by ydb.credentials_from_env_variables().
+.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 backend.app:app
+```
+
+Open `http://127.0.0.1:8080`. Local unit tests replace YDB with an in-memory repository.
 
 ## Deploy from the single Terraform root
 
@@ -169,7 +169,7 @@ Before applying, a maintainer must run `terraform init` and `terraform validate`
 ### 2. Проверить приложение локально
 Подготовьте Python 3.10+, создайте .venv, установите backend/requirements-dev.txt и выполните python -m pytest -q по разделу Run locally. Запишите результат и исправьте ошибки. Unit-тесты используют память, поэтому их успех не подтверждает работу настоящей YDB.
 
-Для локального запуска с YDB подготовьте endpoint и путь базы, временные учётные данные в файле .env (STATIC_BASE_URL необязателен); запустите Flask по инструкции выше. Проверьте страницу, создание, просмотр, изменение, отметку выполнения и удаление задач, а также некорректный ввод.
+Для локального запуска с YDB подготовьте endpoint и путь базы, временные учётные данные и STATIC_BASE_URL; запустите Flask по инструкции выше. Проверьте страницу, создание, просмотр, изменение, отметку выполнения и удаление задач, а также некорректный ввод.
 
 ### 3. Подготовить и проверить облако
 Подготовьте аккаунт Yandex Cloud с доступом к нужным сервисам, cloud ID, folder ID и уникальное имя бакета. Проверьте квоты и оцените стоимость ресурсов на время работы и защиты.

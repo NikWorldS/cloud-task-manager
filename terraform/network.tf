@@ -49,11 +49,14 @@ resource "yandex_vpc_security_group" "vm" {
     description       = "Accept application traffic only from the ALB security group."
   }
 
-  ingress {
-    protocol       = "TCP"
-    port           = 22
-    v4_cidr_blocks = ["10.20.10.0/24"]
-    description    = "Optional SSH restricted to the VPC subnet."
+  dynamic "ingress" {
+    for_each = var.ssh_public_key == "" ? [] : [true]
+    content {
+      protocol       = "TCP"
+      port           = 22
+      v4_cidr_blocks = compact([var.subnet_cidr, var.ssh_admin_cidr])
+      description    = "SSH from the project subnet and optional administrator IP."
+    }
   }
 
   egress {

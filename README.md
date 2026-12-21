@@ -157,25 +157,39 @@ All infrastructure is in [`terraform/`](terraform/). This is the only Terraform 
 
 1. Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars`.
 2. Enter a real cloud ID, folder ID, globally unique bucket name, and optional absolute CDN URL.
-3. Authenticate the Yandex provider with `YC_TOKEN`, or supply the optional `iam_token` variable.
-4. Configure separate Object Storage S3 credentials for `yandex_storage_object` resources. The provider's storage S3 authentication is separate from `YC_TOKEN`. Use a Yandex Cloud provider shared credentials file or the provider storage credential variables documented for the pinned provider version. Never put access keys or secrets in `terraform.tfvars`, source control, or Terraform state where avoidable.
-5. From `terraform/`, run `terraform init`, `terraform validate`, `terraform plan`, and `terraform apply`.
-6. Use the `alb_public_address` output.
+3. Check the active Yandex CLI profile and target folder. Use a short-lived IAM token in the process environment. Remove any old `iam_token` entry from tfvars. For PowerShell, run the following in `terraform/`:
 
-Keep `terraform.tfvars` and `.terraform` out of source control. The example and ignore rules prevent credential and state leakage.
+```powershell
+yc config profile list
+yc config get folder-id
+$token = yc iam create-token
+if ($LASTEXITCODE -ne 0 -or !$token) { throw "Check the active yc profile and sign in again." }
+$env:YC_TOKEN = $token
+Remove-Variable token
+terraform init
+terraform validate
+terraform plan
+```
+
+4. Check the plan, permissions and costs before running `terraform apply`. Use the `alb_public_address` output. A successful plan does not prove write access to Object Storage. Try IAM authentication first and check bucket permissions before considering separate S3 credentials.
+5. Run `Remove-Item Env:YC_TOKEN` when finished. Keep tokens, private keys, tfvars and state out of source control.
 
 ## Ports
 
 - `80/tcp`: public ALB listener
 - `8080/tcp`: VM application and ALB health check; VM ingress is restricted to the ALB security group
-- `22/tcp`: documented administrative SSH only, restricted to `10.20.10.0/24`; it is not public
+- `22/tcp`: closed unless an SSH public key is configured.
 - egress: allowed from network resources so the VM can reach YDB, package repositories, and cloud metadata
 
-The VM has no public SSH key unless `ssh_public_key` is configured.
+Set `ssh_public_key` to a single OpenSSH public key to allow SSH from `subnet_cidr`. For direct access, also set `ssh_admin_cidr` to your trusted public IPv4 address with /32. Use the default Ubuntu account. Changing the key replaces the VM.
+
+Cloud-init stops on setup errors and runs `pip check` before enabling Gunicorn. The service runs as the unprivileged `task-manager` user. Check `cloud-init status --long`, `/var/log/cloud-init-output.log` and `sudo journalctl -u task-manager` if startup fails.
 
 ## YDB persistence
 
-The VM service account receives `ydb.editor` for the folder. `YdbTaskRepository.init()` creates a `tasks` table at first API request. List, create, update, and delete operations use YQL transactions. YDB endpoint/database values come from Terraform and are written to systemd environment variables.
+The VM service account receives [`ydb.editor`](https://yandex.cloud/en/docs/ydb/security/) on the project database only. The deploying identity must be able to manage its IAM policy. `YdbTaskRepository.init()` creates a `tasks` table at first API request. List, create, update, and delete operations use YQL transactions. YDB endpoint/database values come from Terraform and are written to systemd environment variables.
+
+Database deletion protection defaults to true. Before an intentional teardown, back up the data, set `ydb_deletion_protection = false`, review the plan and apply that change separately. Verify protection is disabled before running `terraform plan -destroy` and reviewing the proposed deletion. Destroying the database loses all tasks. Restore the default before redeploying.
 
 ## Static assets
 
@@ -238,7 +252,7 @@ These tests do not verify live permissions, image availability, VM startup, YDB 
 ### 3. Подготовить и проверить облако
 Подготовьте аккаунт Yandex Cloud с доступом к нужным сервисам, cloud ID, folder ID и уникальное имя бакета. Проверьте квоты и оцените стоимость ресурсов на время работы и защиты.
 
-В terraform скопируйте terraform.tfvars.example в terraform.tfvars и заполните параметры. Авторизацию провайдера Yandex и отдельные S3-учётные данные для Object Storage настройте по разделу Deploy и документации закреплённой версии провайдера. Не публикуйте ключи, токены, tfvars и Terraform state.
+В terraform скопируйте terraform.tfvars.example в terraform.tfvars и заполните параметры. Для авторизации используйте временный IAM-токен через YC_TOKEN по инструкции в разделе Deploy. Не публикуйте ключи, токены, tfvars и Terraform state.
 
 Выполните terraform init и terraform validate, разберите диагностику и сверьте несовместимости с документацией. Изучите terraform plan: какие ресурсы будут созданы, их настройки и расходы. Только после проверки плана развёртывайте инфраструктуру с terraform apply.
 

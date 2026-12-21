@@ -18,13 +18,6 @@ variable "folder_id" {
   }
 }
 
-variable "iam_token" {
-  type        = string
-  sensitive   = true
-  default     = null
-  description = "Optional short-lived IAM/OAuth token; use environment-based provider auth when possible."
-}
-
 variable "zone" {
   type        = string
   default     = "ru-central1-a"
@@ -70,7 +63,29 @@ variable "static_cdn_domain" {
 variable "ssh_public_key" {
   type        = string
   default     = ""
-  description = "Optional public SSH key. If empty, SSH is still blocked by security policy."
+  description = "Optional OpenSSH public key for the default Ubuntu user. Empty disables SSH ingress."
+
+  validation {
+    condition     = var.ssh_public_key == "" || can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2}( [^\\r\\n]*)?$", trimspace(var.ssh_public_key)))
+    error_message = "Supply a single OpenSSH public key, never a private key."
+  }
+}
+
+variable "ssh_admin_cidr" {
+  type        = string
+  default     = null
+  description = "Optional trusted IPv4 /32 for SSH in addition to the project subnet."
+
+  validation {
+    condition     = var.ssh_admin_cidr == null || try(can(cidrnetmask(var.ssh_admin_cidr)) && endswith(var.ssh_admin_cidr, "/32"), false)
+    error_message = "Use a single trusted IPv4 address with /32."
+  }
+}
+
+variable "ydb_deletion_protection" {
+  type        = bool
+  default     = true
+  description = "Disable and apply separately before an intentional database deletion."
 }
 
 variable "vm_image_family" {

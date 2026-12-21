@@ -15,15 +15,15 @@ resource "yandex_resourcemanager_folder_iam_member" "vm_ydb_editor" {
 }
 
 locals {
-  static_base_url = var.static_cdn_domain != "" ? var.static_cdn_domain : "https://storage.yandexcloud.net/${yandex_storage_bucket.static.bucket}"
+  static_base_url = var.static_cdn_domain != "" ? trimsuffix(var.static_cdn_domain, "/") : "https://storage.yandexcloud.net/${yandex_storage_bucket.static.bucket}"
   cloud_init = templatefile("${path.module}/cloud-init.yaml", {
-    ydb_endpoint        = yandex_ydb_database_serverless.tasks.ydb_api_endpoint
-    ydb_database        = yandex_ydb_database_serverless.tasks.database_path
-    static_base         = local.static_base_url
+    ydb_endpoint = "grpcs://${yandex_ydb_database_serverless.tasks.ydb_api_endpoint}"
+    ydb_database = yandex_ydb_database_serverless.tasks.database_path
+    static_base  = local.static_base_url
     backend_sources = {
-      for path in fileset("${path.module}/../backend", "**/*.py") :
-      path => filebase64("${path.module}/../backend/${path}")
-      if !startswith(path, "tests/")
+      for relpath in fileset("${path.module}/../backend", "**/*.py") :
+      relpath => filebase64("${path.module}/../backend/${relpath}")
+      if !startswith(relpath, "tests/")
     }
     requirements_source = file("${path.module}/../backend/requirements.txt")
     index_source = replace(
@@ -34,7 +34,16 @@ locals {
   })
 }
 
+# Cloud-init runs at first boot. Replace the VM only when its rendered payload changes.
+resource "terraform_data" "bootstrap" {
+  triggers_replace = sha256(local.cloud_init)
+}
+
 resource "yandex_compute_instance" "task_manager" {
+  lifecycle {
+    replace_triggered_by = [terraform_data.bootstrap]
+  }
+
   name        = "task-manager-vm"
   platform_id = "standard-v3"
   zone        = var.zone

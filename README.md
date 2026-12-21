@@ -102,7 +102,7 @@ Only static assets in `frontend/css`, `frontend/js`, and `frontend/images` are p
 - A YDB endpoint and database for live YDB runs
 - YDB credentials via environment variables or the VM metadata service
 - A Yandex Cloud account for deployment
-- Terraform 1.6+
+- Terraform 1.7+
 - Yandex Cloud CLI or provider credentials, optional for authenticated deployment
 
 No cloud resources are needed for the unit-test suite.
@@ -158,8 +158,7 @@ All infrastructure is in [`terraform/`](terraform/). This is the only Terraform 
 1. Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars`.
 2. Enter a real cloud ID, folder ID, globally unique bucket name, and optional absolute CDN URL.
 3. Authenticate the Yandex provider with `YC_TOKEN`, or supply the optional `iam_token` variable.
-4. Configure separate Object Storage S3 credentials for `yandex_storage_object` resources. The provider's storage S3 authentication is separate from `YC_TOKEN`. Use a Yandex Cloud provider shared credentials file or the provider storage credential variables documented for the pinned provider version. Never put 
-cess keys or secrets in `terraform.tfvars`, source control, or Terraform state where avoidable.
+4. Configure separate Object Storage S3 credentials for `yandex_storage_object` resources. The provider's storage S3 authentication is separate from `YC_TOKEN`. Use a Yandex Cloud provider shared credentials file or the provider storage credential variables documented for the pinned provider version. Never put access keys or secrets in `terraform.tfvars`, source control, or Terraform state where avoidable.
 5. From `terraform/`, run `terraform init`, `terraform validate`, `terraform plan`, and `terraform apply`.
 6. Use the `alb_public_address` output.
 
@@ -210,9 +209,19 @@ The VM security group permits `/health` traffic on `8080/tcp` only from the ALB 
 
 ## Verification status
 
-This workspace was not deployed and no external Yandex resources were accessed. The implementation and tests were created locally, but provider syntax, image availability, YDB SDK authentication behavior, Object Storage endpoint fields, ALB output fields, and Monitoring provider resource schemas were not verified against a live Yandex account or provider binary.
+Run these checks from `terraform/` with Terraform 1.7+ and the locked Yandex provider. Initialization needs access to the provider package. The tests use a mock provider and do not need cloud credentials.
 
-Before applying, a maintainer must run `terraform init` and `terraform validate`, reconcile provider diagnostics, and review Yandex provider documentation for the pinned provider version. Monium dashboards and alerts are intentionally manual; no old Yandex Monitoring resource or alarm is claimed to deploy successfully.
+```sh
+terraform init -backend=false
+terraform fmt -check -recursive
+terraform validate
+terraform test
+```
+
+Changes to the rendered cloud-init payload (backend code, requirements, HTML or runtime settings) replace the single VM. Expect downtime during startup and loss of files on the boot disk. Tasks live in YDB. Changes limited to CSS, JavaScript or SVG update the corresponding bucket objects.
+
+These tests do not verify live permissions, image availability, VM startup, YDB connectivity or ALB health. Review the authenticated plan before applying. Monium dashboards and alerts are configured manually.
+
 
 ## План завершения и подготовки к защите
 

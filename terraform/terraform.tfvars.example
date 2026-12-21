@@ -1,0 +1,15 @@
+cloud_id   = "replace-me"
+folder_id  = "replace-me"
+zone       = "ru-central1-a"
+bucket_name = "replace-with-globally-unique-name"
+
+# Optional; prefer YC_TOKEN/Yandex provider credential discovery.
+# iam_token = "do-not-commit"
+
+# Object Storage provider credentials are configured outside this file:
+# - use a Yandex shared credentials file, or
+# - use the provider storage credential variables documented for provider 0.130.
+# Do not add S3 access keys here or commit them to Terraform state/source control.
+
+# Optional public SSH key. Leaving this empty and relying on the SG blocks SSH.
+# ssh_public_key = "ssh-ed25519 AAAA..."

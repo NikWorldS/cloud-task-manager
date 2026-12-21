@@ -1,0 +1,152 @@
+# Yandex Cloud Task Manager
+
+A small persistent task manager for a Yandex Cloud course. The Flask application uses YDB Serverless for CRUD storage, Yandex Object Storage serves only the public CSS, JavaScript, and SVG assets, and an Application Load Balancer routes HTTP traffic to a VM target.
+
+## Stack
+
+- Python 3.11+ and Flask
+- Gunicorn
+- Yandex Managed Database for YDB Serverless
+- Yandex Compute VM
+- Yandex Application Load Balancer
+- Yandex Virtual Private Cloud
+- Yandex Object Storage
+- Yandex Monium
+- Terraform
+- pytest
+
+## Architecture
+
+```text
+Browser
+  |
+  | HTTP :80
+  v
+Application Load Balancer
+  |
+  | HTTP :8080, restricted to ALB security group
+  v
+Compute VM -> YDB Serverless (task CRUD)
+  |
+  +-- public CSS / JS / SVG <- Yandex Object Storage
+```
+
+Only static assets in `static/css`, `static/js`, and `static/images` are public. The VM runs the server and YDB credentials are supplied through its attached service account. Do not publish the Flask source, YDB credentials, Terraform state, or `.tfvars`.
+
+## Local prerequisites
+
+- Python 3.11+
+- A YDB endpoint and database for live YDB runs
+- YDB credentials via environment variables or the VM metadata service
+- A Yandex Cloud account for deployment
+- Terraform 1.6+
+- Yandex Cloud CLI or provider credentials, optional for authenticated deployment
+
+No cloud resources are needed for the unit-test suite.
+
+## Run locally
+
+Create a virtual environment and install dependencies with the normal platform-specific Python commands. This is a Windows-host example:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+pytest -q
+```
+
+PowerShell activation policy may require your existing environment to allow local scripts. Alternatively, run `.venv\Scripts\python.exe` directly.
+
+For a live YDB-backed local run on Windows, set:
+
+```powershell
+$env:YDB_ENDPOINT = "<serverless-ydb-grpc-endpoint>"
+$env:YDB_DATABASE = "<database-path>"
+$env:YDB_ACCESS_TOKEN_CREDENTIALS = "<short-lived-ydb-token>"
+$env:STATIC_BASE_URL = "https://storage.yandexcloud.net/<bucket>"
+```
+
+Then run the Flask development server:
+
+```powershell
+$env:FLASK_APP = "app.py"
+$env:FLASK_DEBUG = "1"
+.venv\Scripts\python.exe -m flask run --host=127.0.0.1 --port=8080
+```
+
+The development server is for Windows/local use. On Linux/VM deployments, Gunicorn is the viable production command:
+
+```bash
+export YDB_ENDPOINT="<serverless-ydb-grpc-endpoint>"
+export YDB_DATABASE="<database-path>"
+export STATIC_BASE_URL="https://storage.yandexcloud.net/<bucket>"
+export PORT=8080
+# Prefer metadata credentials on the Yandex VM. Local Linux runs may instead use
+# the YDB SDK environment credential variables supported by ydb.credentials_from_env_variables().
+.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 app:app
+```
+
+Open `http://127.0.0.1:8080`. Local unit tests replace YDB with an in-memory repository.
+
+## Deploy from the single Terraform root
+
+All infrastructure is in [`terraform/`](terraform/). This is the only Terraform root; there are no modules.
+
+1. Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars`.
+2. Enter a real cloud ID, folder ID, globally unique bucket name, and optional absolute CDN URL.
+3. Authenticate the Yandex provider with `YC_TOKEN`, or supply the optional `iam_token` variable.
+4. Configure separate Object Storage S3 credentials for `yandex_storage_object` resources. The provider's storage S3 authentication is separate from `YC_TOKEN`. Use a Yandex Cloud provider shared credentials file or the provider storage credential variables documented for the pinned provider version. Never put 
+cess keys or secrets in `terraform.tfvars`, source control, or Terraform state where avoidable.
+5. Run `terraform init`, `terraform validate`, `terraform plan`, and `terraform apply`.
+6. Use the `alb_public_address` output.
+
+Keep `terraform.tfvars` and `.terraform` out of source control. The example and ignore rules prevent credential and state leakage.
+
+## Ports
+
+- `80/tcp`: public ALB listener
+- `8080/tcp`: VM application and ALB health check; VM ingress is restricted to the ALB security group
+- `22/tcp`: documented administrative SSH only, restricted to `10.20.10.0/24`; it is not public
+- egress: allowed from network resources so the VM can reach YDB, package repositories, and cloud metadata
+
+The VM has no public SSH key unless `ssh_public_key` is configured.
+
+## YDB persistence
+
+The VM service account receives `ydb.editor` for the folder. `YdbTaskRepository.init()` creates a `tasks` table at first API request. List, create, update, and delete operations use YQL transactions. YDB endpoint/database values come from Terraform and are written to systemd environment variables.
+
+## Static assets
+
+Terraform creates public-read Object Storage objects with explicit MIME types:
+
+- `css/app.css`: `text/css`
+- `js/app.js`: `application/javascript`
+- `images/cloud.svg`: `image/svg+xml`
+
+The bucket has listing disabled. The HTML is generated on the VM and references the Object Storage/optional CDN base URL. HTTPS/certificates are not configured in this HTTP teaching setup.
+
+## Monitoring
+
+Yandex Monitoring was discontinued on 2026-12-01. Metrics are now served by Monium, so this project does not include an unverified Terraform Monitoring resource or deploy a dashboard/alarm.
+
+After deployment and after verifying the current Monium console/API, create one dashboard with:
+
+- Requests: `load_balancer.requests_count_per_second`, service `application-load-balancer`, label `load_balancer=<ALB ID>`, and optionally `code`
+- Latency: histogram `load_balancer.requests_latency_milliseconds`, service `application-load-balancer`, label `load_balancer=<ALB ID>`
+- 5xx: `load_balancer.requests_count_per_second{code=~"5.."}` with the `load_balancer` label
+
+Create a 5xx alert in Monium with the 5xx query, an evaluation period of 5 minutes, and a threshold greater than 0 requests/second (or a course-specific threshold). Attach a notification channel only after verifying the current Monium alert syntax and channel format.
+
+The exact dashboard widget schema and alert API are unverified here. Use only values confirmed in the deployed Monium interface or current product documentation.
+
+## Deployment prerequisites and unverified platform checks
+
+The ALB security group includes the documented `predefined_target = "loadbalancer_healthchecks"` ingress rule on TCP port `30080`. This platform health-check ingress is separate from the application/backend health check.
+
+The VM security group permits `/health` traffic on `8080/tcp` only from the ALB security group. The ALB backend is also configured with target port `8080` and healthcheck port `8080`. No 30080 listener or Gunicorn process is used by this application.
+
+## Verification status
+
+This workspace was not deployed and no external Yandex resources were accessed. The implementation and tests were created locally, but provider syntax, image availability, YDB SDK authentication behavior, Object Storage endpoint fields, ALB output fields, and Monitoring provider resource schemas were not verified against a live Yandex account or provider binary.
+
+Before applying, a maintainer must run `terraform init` and `terraform validate`, reconcile provider diagnostics, and review Yandex provider documentation for the pinned provider version. Monium dashboards and alerts are intentionally manual; no old Yandex Monitoring resource or alarm is claimed to deploy successfully.

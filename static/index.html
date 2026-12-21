@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cloud Task Manager</title>
+    <link rel="stylesheet" href="__STATIC_BASE_URL__/css/app.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <img class="mark" src="__STATIC_BASE_URL__/images/cloud.svg" alt="">
+        <h1>Cloud Task Manager</h1>
+      </header>
+      <form id="task-form">
+        <label for="task-title">New task</label>
+        <div class="row">
+          <input id="task-title" name="title" maxlength="200" required autocomplete="off">
+          <button type="submit">Add</button>
+        </div>
+      </form>
+      <p id="status" role="status"></p>
+      <ul id="tasks"></ul>
+    </main>
+    <script src="__STATIC_BASE_URL__/js/app.js"></script>
+  </body>
+</html>

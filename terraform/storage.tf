@@ -28,6 +28,15 @@ resource "yandex_storage_object" "js" {
   acl          = "public-read"
 }
 
+resource "yandex_storage_object" "js_dependencies" {
+  for_each     = toset(["api.js", "tasks.js"])
+  bucket       = yandex_storage_bucket.static.bucket
+  key          = "js/${each.value}"
+  source       = "${path.module}/../frontend/js/${each.value}"
+  content_type = "application/javascript"
+  acl          = "public-read"
+}
+
 resource "yandex_storage_object" "image" {
   bucket       = yandex_storage_bucket.static.bucket
   key          = "images/cloud.svg"

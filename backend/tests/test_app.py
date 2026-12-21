@@ -181,7 +181,13 @@ def test_update_validation(client, payload):
 
 def test_local_frontend(client):
     html = client.get("/").get_data(as_text=True)
-    for path in ("/static/css/app.css", "/static/js/app.js", "/static/images/cloud.svg"):
+    for path in (
+        "/static/css/app.css",
+        "/static/js/api.js",
+        "/static/js/tasks.js",
+        "/static/js/app.js",
+        "/static/images/cloud.svg",
+    ):
         assert path in html
         with client.get(path) as response:
             assert response.status_code == 200

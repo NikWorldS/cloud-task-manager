@@ -60,6 +60,24 @@ refuses to overwrite healthy rows or save an invalid result. Restore invalid pri
 keys separately from backup. Keep the strict list response contract and resolve all
 audit errors before deployment. A malformed row can still block the list until repaired.
 
+### Frontend checks
+
+The page loads three deferred scripts in order. The API client handles HTTP requests,
+the row renderer displays confirmed state and the form controller serializes writes.
+Refresh reconciles an uncertain result without automatically repeating a write.
+Check the refreshed list before retrying a submission after a connection failure.
+
+Browser tests use the actual page and static files served by the Flask test client.
+They intercept API calls to control failures and response order. No YDB access is needed.
+
+```sh
+python -m pip install playwright==1.66.1
+python -m playwright install chromium --only-shell
+python -m pytest -q tests/test_frontend.py
+```
+
+Without Playwright, pytest skips the browser module.
+
 ## Architecture
 
 ```text
@@ -165,7 +183,7 @@ The VM service account receives `ydb.editor` for the folder. `YdbTaskRepository.
 Terraform creates public-read Object Storage objects with explicit MIME types:
 
 - `css/app.css`: `text/css`
-- `js/app.js`: `application/javascript`
+- `js/api.js`, `js/tasks.js`, `js/app.js`: `application/javascript`
 - `images/cloud.svg`: `image/svg+xml`
 
 The bucket has listing disabled. The HTML is generated on the VM and references the Object Storage/optional CDN base URL. HTTPS/certificates are not configured in this HTTP teaching setup.

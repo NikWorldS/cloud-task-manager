@@ -5,10 +5,12 @@ packages:
   - python3-venv
 
 write_files:
-  - path: /opt/task-manager/backend/app.py
+%{ for path, content in backend_sources }
+  - path: /opt/task-manager/backend/${path}
     permissions: "0644"
     encoding: b64
-    content: ${base64encode(app_source)}
+    content: "${content}"
+%{ endfor }
   - path: /opt/task-manager/backend/requirements.txt
     permissions: "0644"
     encoding: b64

@@ -20,7 +20,11 @@ locals {
     ydb_endpoint        = yandex_ydb_database_serverless.tasks.ydb_api_endpoint
     ydb_database        = yandex_ydb_database_serverless.tasks.database_path
     static_base         = local.static_base_url
-    app_source          = file("${path.module}/../backend/app.py")
+    backend_sources = {
+      for path in fileset("${path.module}/../backend", "**/*.py") :
+      path => filebase64("${path.module}/../backend/${path}")
+      if !startswith(path, "tests/")
+    }
     requirements_source = file("${path.module}/../backend/requirements.txt")
     index_source = replace(
       file("${path.module}/../frontend/index.html"),

@@ -23,6 +23,20 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 
 Run Python commands from the repository root. Without `STATIC_BASE_URL`, Flask serves local assets at `/static/`. Live CRUD still requires YDB.
 
+### Backend API
+
+- `backend/app.py` builds the Flask app and registers JSON error handlers.
+- `backend/config.py` reads settings. The local launcher loads the root `.env` first.
+- `backend/routes/` contains the task and health blueprints.
+- `backend/schemas/task.py` defines Pydantic v2 request and response models.
+- `backend/repositories/` initializes YDB on demand. Tests inject an in-memory repository.
+
+Send JSON objects with `Content-Type: application/json`. POST to `/api/tasks` with a
+`title` (1–200 characters after trimming). PUT to `/api/tasks/<id>` with a title,
+a boolean `completed`, or both. Omitted fields stay unchanged. Nulls, unknown
+fields and empty updates return 400. Unsupported content types return 415.
+API errors contain an `error` string and schema violations include `details`.
+
 ## Architecture
 
 ```text

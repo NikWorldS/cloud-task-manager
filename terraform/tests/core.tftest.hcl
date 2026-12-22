@@ -12,13 +12,30 @@ mock_provider "yandex" {
   }
 }
 
+# Set deployment inputs explicitly so local tfvars cannot change these fixtures.
 variables {
-  cloud_id    = "b1g00000000000000000"
-  folder_id   = "b1g00000000000000001"
-  bucket_name = "task-manager-test"
+  zone                    = "ru-central1-a"
+  secondary_zone          = "ru-central1-d"
+  subnet_cidr             = "10.20.10.0/24"
+  secondary_subnet_cidr   = "10.20.11.0/24"
+  monitoring_gmail        = false
+  backend_disk_type       = "network-hdd"
+  static_cdn_domain       = ""
+  ydb_deletion_protection = true
+  vm_image_family         = "ubuntu-2204-lts"
+  ssh_public_key          = ""
+  ssh_admin_cidr          = null
+  monitoring_secret_id    = null
+  cloud_id                = "b1g00000000000000000"
+  folder_id               = "b1g00000000000000001"
+  bucket_name             = "task-manager-test"
 }
 
 run "bootstrap" {
+  assert {
+    condition     = yandex_storage_bucket.static.folder_id == var.folder_id
+    error_message = "Create the static bucket in the configured folder."
+  }
   command = apply
   assert {
     condition = (

@@ -7,13 +7,23 @@ mock_provider "yandex" {
   }
 }
 
+# Set deployment inputs explicitly so local tfvars cannot change these fixtures.
 variables {
-  cloud_id             = "b1g00000000000000000"
-  folder_id            = "b1g00000000000000001"
-  bucket_name          = "task-manager-test"
-  monitoring_secret_id = "e6q00000000000000000"
-  ssh_admin_cidr       = "203.0.113.10/32"
-  ssh_public_key       = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA test"
+  zone                    = "ru-central1-a"
+  secondary_zone          = "ru-central1-d"
+  subnet_cidr             = "10.20.10.0/24"
+  secondary_subnet_cidr   = "10.20.11.0/24"
+  monitoring_gmail        = false
+  backend_disk_type       = "network-hdd"
+  static_cdn_domain       = ""
+  ydb_deletion_protection = true
+  vm_image_family         = "ubuntu-2204-lts"
+  cloud_id                = "b1g00000000000000000"
+  folder_id               = "b1g00000000000000001"
+  bucket_name             = "task-manager-test"
+  monitoring_secret_id    = "e6q00000000000000000"
+  ssh_admin_cidr          = "203.0.113.10/32"
+  ssh_public_key          = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA test"
 }
 
 run "disabled" {

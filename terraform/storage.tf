@@ -1,5 +1,6 @@
 resource "yandex_storage_bucket" "static" {
-  bucket = var.bucket_name
+  bucket    = var.bucket_name
+  folder_id = var.folder_id
 
   anonymous_access_flags {
     read        = true

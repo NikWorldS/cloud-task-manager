@@ -11,7 +11,7 @@ contactPoints:
           subject: '[{{ .Status | toUpper }}] Cloud Task Manager - {{ .CommonLabels.alertname }}'
           message: |
             {{ range .Alerts }}
-            {{ .Labels.alertname }} ({{ .Labels.severity }})
+            {{ .Labels.alertname }} ({{ .Labels.severity }}){{ with .Labels.replica }} · {{ . }}{{ end }}
             {{ if eq .Status "resolved" }}Recovered at {{ .EndsAt }}{{ else }}{{ .Annotations.summary }}{{ end }}
             Started at {{ .StartsAt }}
             {{ .DashboardURL }}

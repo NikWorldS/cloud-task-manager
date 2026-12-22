@@ -6,12 +6,19 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["127.0.0.1:9090"]
+        labels: {deployment: cloud}
   - job_name: task-manager
     static_configs:
-      - targets: ${jsonencode([for host in app_hosts : "${host}:9101"])}
+%{ for host in app_hosts ~}
+      - targets: ["${host}:9101"]
+        labels: {replica: "${split(".",host)[0]}"}
+%{ endfor ~}
   - job_name: node
     static_configs:
-      - targets: ${jsonencode([for host in app_hosts : "${host}:9100"])}
+%{ for host in app_hosts ~}
+      - targets: ["${host}:9100"]
+        labels: {replica: "${split(".",host)[0]}"}
+%{ endfor ~}
   - job_name: blackbox
     static_configs:
       - targets: ["blackbox:9115"]
@@ -22,8 +29,10 @@ scrape_configs:
     static_configs:
       - targets: ["${alb_url}/"]
         labels: {check: web}
-      - targets: ${jsonencode([for host in app_hosts : "http://${host}:9101/health"])}
-        labels: {check: database}
+%{ for host in app_hosts ~}
+      - targets: ["http://${host}:9101/health"]
+        labels: {check: database, replica: "${split(".",host)[0]}"}
+%{ endfor ~}
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

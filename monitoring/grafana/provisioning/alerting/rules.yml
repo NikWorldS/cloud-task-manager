@@ -44,10 +44,10 @@ groups:
         noDataState: OK
         execErrState: OK
         dashboardUid: task-manager
-        panelId: 2
+        panelId: 8
         labels: {service: task-manager, severity: critical}
         annotations:
-          summary: "The application readiness check failed. Check YDB credentials, connectivity and table access."
+          summary: "The readiness endpoint returned HTTP 503. Check YDB credentials, connectivity and table access."
         data:
           - refId: A
             datasourceUid: prometheus
@@ -56,7 +56,7 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: 'probe_success{job="http-probe",check="database"} and on() (probe_success{job="http-probe",check="web"} == 1 or probe_http_status_code{job="http-probe",check="database"} == 503)'
+              expr: 'probe_http_status_code{job="http-probe",check="database"} == bool 503'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -64,7 +64,7 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: {type: lt, params: [1]}
+                - evaluator: {type: gt, params: [0]}
                   operator: {type: and}
                   reducer: {type: last}
                   query: {params: [B]}
@@ -88,7 +88,7 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: 'min(up{job=~"task-manager|node|blackbox|http-probe"}) * (count(up{job=~"task-manager|node|blackbox|http-probe"}) == bool 5) or vector(0)'
+              expr: 'min(up{job=~"task-manager|node|blackbox|http-probe"}) * (count(up{job=~"task-manager|node|blackbox|http-probe"}) == bool (5 + 3 * scalar(count(up{job="prometheus",deployment="cloud"}) or vector(0)))) or vector(0)'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -184,7 +184,7 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: '100 * (1 - avg(rate(node_cpu_seconds_total{job="node",mode="idle"}[2m])))'
+              expr: '100 * (1 - avg by (replica) (rate(node_cpu_seconds_total{job="node",mode="idle"}[2m])))'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -225,6 +225,70 @@ groups:
               expression: A
               conditions:
                 - evaluator: {type: gt, params: [90]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-partial
+        title: BackendDegraded
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 15
+        labels: {service: task-manager, severity: warning}
+        annotations:
+          summary: "One backend is not ready. Other replicas are still serving."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_success{job="http-probe",check="database"} and on() (max(probe_success{job="http-probe",check="database"}) == 1)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-down
+        title: NoBackendReady
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 15
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "No backend passed readiness. Check both hosts and shared YDB access."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'max(probe_success{job="http-probe",check="database"})'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
                   operator: {type: and}
                   reducer: {type: last}
                   query: {params: [B]}

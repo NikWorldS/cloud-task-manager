@@ -2,7 +2,7 @@
   "uid": "task-manager",
   "title": "Cloud Task Manager",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": false,
   "tags": [
     "task-manager"
@@ -94,7 +94,7 @@
     },
     {
       "id": 2,
-      "title": "YDB readiness",
+      "title": "Any backend ready",
       "description": "",
       "type": "stat",
       "gridPos": {
@@ -163,8 +163,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "probe_success{job=\"http-probe\",check=\"database\"}",
-          "legendFormat": "YDB readiness",
+          "expr": "max(probe_success{job=\"http-probe\",check=\"database\"})",
+          "legendFormat": "Readiness",
           "instant": true,
           "range": false
         }
@@ -241,7 +241,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min(up{job=~\"task-manager|node|blackbox|http-probe\"}) * (count(up{job=~\"task-manager|node|blackbox|http-probe\"}) == bool 5) or vector(0)",
+          "expr": "min(up{job=~\"task-manager|node|blackbox|http-probe\"}) * (count(up{job=~\"task-manager|node|blackbox|http-probe\"}) == bool (5 + 3 * scalar(count(up{job=\"prometheus\",deployment=\"cloud\"}) or vector(0)))) or vector(0)",
           "legendFormat": "Scraping",
           "instant": true,
           "range": false
@@ -434,13 +434,193 @@
       ]
     },
     {
+      "id": 15,
+      "title": "Ready backends",
+      "description": "",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(probe_success{job=\"http-probe\",check=\"database\"})",
+          "legendFormat": "Ready",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(up{job=\"http-probe\",check=\"database\"})",
+          "legendFormat": "Configured",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "API traffic by backend",
+      "description": "",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (replica) (rate(http_requests_total{job=\"task-manager\",route=~\"/api/.*\"}[5m])) or on (replica) (0 * max by (replica) (up{job=\"task-manager\"} == 1))",
+          "legendFormat": "{{replica}}",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "API traffic share",
+      "description": "",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 12,
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * (sum by (replica) (rate(http_requests_total{job=\"task-manager\",route=~\"/api/.*\"}[5m])) or on (replica) (0 * max by (replica) (up{job=\"task-manager\"} == 1))) / scalar(clamp_min(sum(sum by (replica) (rate(http_requests_total{job=\"task-manager\",route=~\"/api/.*\"}[5m])) or on (replica) (0 * max by (replica) (up{job=\"task-manager\"} == 1))), 1e-9))",
+          "legendFormat": "{{replica}}",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
       "id": 7,
       "title": "Linux resources",
       "description": "On Docker Desktop these values describe the Linux VM.",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -481,8 +661,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[2m])))",
-          "legendFormat": "CPU",
+          "expr": "100 * (1 - avg by (replica) (rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[2m])))",
+          "legendFormat": "CPU · {{replica}}",
           "instant": false,
           "range": true
         },
@@ -493,7 +673,7 @@
             "uid": "prometheus"
           },
           "expr": "100 * (1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"})",
-          "legendFormat": "RAM",
+          "legendFormat": "RAM · {{replica}}",
           "instant": false,
           "range": true
         }
@@ -506,7 +686,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -548,7 +728,7 @@
             "uid": "prometheus"
           },
           "expr": "probe_success{job=\"http-probe\"}",
-          "legendFormat": "{{check}}",
+          "legendFormat": "{{check}} {{replica}}",
           "instant": false,
           "range": true
         }
@@ -561,7 +741,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 19,
         "w": 12,
         "h": 8
       },
@@ -616,7 +796,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 19,
         "w": 12,
         "h": 8
       },
@@ -682,7 +862,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 27,
         "w": 12,
         "h": 8
       },
@@ -748,7 +928,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 20,
+        "y": 27,
         "w": 12,
         "h": 8
       },
@@ -803,7 +983,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 35,
         "w": 12,
         "h": 8
       },
@@ -880,7 +1060,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 35,
         "w": 12,
         "h": 8
       },
@@ -922,7 +1102,7 @@
             "uid": "prometheus"
           },
           "expr": "probe_duration_seconds{job=\"http-probe\"}",
-          "legendFormat": "{{check}}",
+          "legendFormat": "{{check}} {{replica}}",
           "instant": false,
           "range": true
         }

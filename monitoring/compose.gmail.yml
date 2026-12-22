@@ -1,0 +1,18 @@
+# Explicit opt-in. Do not use this override for Mailpit tests.
+services:
+  grafana:
+    environment:
+      ALERT_EMAIL: ${ALERT_EMAIL:?Set the intended recipient}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:?Set the Grafana URL}
+      GF_SMTP_HOST: smtp.gmail.com:587
+      GF_SMTP_USER: ${GMAIL_ADDRESS:?Set the Gmail sender}
+      GF_SMTP_FROM_ADDRESS: ${GMAIL_ADDRESS:?Set the Gmail sender}
+      GF_SMTP_PASSWORD__FILE: /run/secrets/gmail_password
+      GF_SMTP_STARTTLS_POLICY: MandatoryStartTLS
+      GF_SMTP_SKIP_VERIFY: "false"
+    secrets:
+      - gmail_password
+
+secrets:
+  gmail_password:
+    file: ./secrets/gmail_app_password

@@ -2,6 +2,8 @@
 
 Run all commands from `monitoring/` with Docker Compose v2 or newer, Linux containers and Python 3.10+. Stop any local server already using port 8080. No cloud resources are created.
 
+For the separate cloud VM, see [Cloud monitoring](cloud/README.md).
+
 ## Start
 
 On the first run, copy `.env.example` to `.env` here and set a unique `GRAFANA_ADMIN_PASSWORD`. Keep the file private. The separate repository-root `.env` is for the native Flask workflow. Run Compose from this directory to avoid loading the wrong file.
@@ -55,7 +57,7 @@ The top row shows web availability, YDB readiness, scrape status, API requests p
 | Rule | Condition | Pending time |
 | --- | --- | --- |
 | ApplicationUnavailable | Home page fails the HTTP probe | 1 minute |
-| DatabaseUnavailable | Web responds but /health fails | 1 minute |
+| DatabaseUnavailable | /health returns 503 or fails while the web probe succeeds | 1 minute |
 | MetricsUnavailable | Any of five required scrape targets fails or disappears, or the query fails | 2 minutes |
 | HighServerErrorRate | More than 5% of matched API responses are 5xx over the last five minutes | None |
 | HighLatency | API p95 over the last five minutes exceeds 1 second | 5 minutes |

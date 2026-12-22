@@ -179,7 +179,8 @@ terraform plan
 
 - `80/tcp`: public ALB listener
 - `8080/tcp`: VM application and ALB health check; VM ingress is restricted to the ALB security group
-- `22/tcp`: closed unless an SSH public key is configured.
+- `22/tcp`: closed unless an SSH public key is configured. The monitoring VM accepts SSH only from the trusted administrator /32.
+- `9100/tcp` and `9101/tcp`: optional private application metrics and readiness, restricted to the monitoring security group.
 - egress: allowed from network resources so the VM can reach YDB, package repositories, and cloud metadata
 
 Set `ssh_public_key` to a single OpenSSH public key to allow SSH from `subnet_cidr`. For direct access, also set `ssh_admin_cidr` to your trusted public IPv4 address with /32. Use the default Ubuntu account. Changing the key replaces the VM.
@@ -219,7 +220,7 @@ Scrapes do not count as traffic. Metrics contain no task titles or IDs. These ar
 
 On Linux, run `gunicorn --config backend/gunicorn_conf.py --workers 2 backend.app:app` from the repository root without preload. Each master creates a private temporary directory before its workers import the client. Workers share counter and histogram data until the master restarts. See [multiprocess mode](https://prometheus.github.io/client_python/multiprocess/).
 
-See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. The [dashboard and alerts](monitoring/README.md#dashboard-and-alerts) use Mailpit locally. The Gmail override is opt-in. Deployment of the monitoring VM is a separate step.
+See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. The [dashboard and alerts](monitoring/README.md#dashboard-and-alerts) use Mailpit locally. The Gmail override is opt-in. Enable the [optional monitoring VM](monitoring/cloud/README.md) in the same Terraform root using a dedicated Lockbox secret and an SSH tunnel.
 
 ## Deployment prerequisites and unverified platform checks
 

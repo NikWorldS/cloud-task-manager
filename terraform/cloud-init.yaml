@@ -7,9 +7,24 @@ ssh_pwauth: false
 package_update: true
 packages:
   - python3
-  - python3-venv
+  - python3-venv%{ if monitoring }
+  - nginx-light
+  - prometheus-node-exporter%{ endif }
 
-write_files:
+write_files:%{ if monitoring }
+  - path: /etc/nginx/conf.d/task-metrics.conf
+    permissions: "0644"
+    content: |
+      server {
+        listen 9101;
+        location = /metrics {
+          proxy_pass http://127.0.0.1:8080/metrics;
+        }
+        location = /health {
+          proxy_pass http://127.0.0.1:8080/health;
+        }
+        location / { return 404; }
+      }%{ endif }
 %{ for path, content in backend_sources }
   - path: /opt/task-manager/backend/${path}
     permissions: "0644"
@@ -65,4 +80,7 @@ runcmd:
       /opt/task-manager/.venv/bin/python -m pip check
       systemctl daemon-reload
       systemctl enable --now task-manager.service
-      systemctl is-active --quiet task-manager.service
+      systemctl is-active --quiet task-manager.service%{ if monitoring }
+      nginx -t
+      systemctl enable --now prometheus-node-exporter.service nginx.service
+      systemctl reload nginx.service%{ endif }

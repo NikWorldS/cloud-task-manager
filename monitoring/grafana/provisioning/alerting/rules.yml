@@ -47,7 +47,7 @@ groups:
         panelId: 2
         labels: {service: task-manager, severity: critical}
         annotations:
-          summary: "The site responds but /health failed. Check YDB credentials, connectivity and table access."
+          summary: "The application readiness check failed. Check YDB credentials, connectivity and table access."
         data:
           - refId: A
             datasourceUid: prometheus
@@ -56,7 +56,7 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: 'probe_success{job="http-probe",check="database"} and on() (probe_success{job="http-probe",check="web"} == 1)'
+              expr: 'probe_success{job="http-probe",check="database"} and on() (probe_success{job="http-probe",check="web"} == 1 or probe_http_status_code{job="http-probe",check="database"} == 503)'
           - refId: B
             datasourceUid: __expr__
             model:

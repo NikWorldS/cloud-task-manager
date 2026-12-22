@@ -50,6 +50,16 @@ resource "yandex_vpc_security_group" "vm" {
   }
 
   dynamic "ingress" {
+    for_each = local.monitor ? [9100, 9101] : []
+    content {
+      protocol          = "TCP"
+      port              = ingress.value
+      security_group_id = yandex_vpc_security_group.monitoring[0].id
+      description       = "Private scrape access from the monitoring VM."
+    }
+  }
+
+  dynamic "ingress" {
     for_each = var.ssh_public_key == "" ? [] : [true]
     content {
       protocol       = "TCP"
@@ -63,5 +73,28 @@ resource "yandex_vpc_security_group" "vm" {
     protocol       = "ANY"
     v4_cidr_blocks = ["0.0.0.0/0"]
     description    = "Allow package download and YDB/metadata/API access."
+  }
+}
+
+resource "yandex_vpc_security_group" "monitoring" {
+  count      = local.monitor ? 1 : 0
+  name       = "task-manager-monitoring-sg"
+  folder_id  = var.folder_id
+  network_id = yandex_vpc_network.task_manager.id
+
+  dynamic "ingress" {
+    for_each = var.ssh_admin_cidr == null ? [] : [var.ssh_admin_cidr]
+    content {
+      protocol       = "TCP"
+      port           = 22
+      v4_cidr_blocks = [ingress.value]
+      description    = "Administrator SSH tunnel only."
+    }
+  }
+
+  egress {
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+    description    = "Fetch images, secrets and metrics, probe ALB and send SMTP."
   }
 }

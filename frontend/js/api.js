@@ -6,7 +6,12 @@ const taskApi = (() => {
       options.headers = { "Content-Type": "application/json" };
       options.body = JSON.stringify(data);
     }
-    const response = await fetch(path, options);
+    let response = await fetch(path, options);
+    // One retry within the original deadline. Never replay a write.
+    if (method === "GET" && [502, 503, 504].includes(response.status)) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      response = await fetch(path, options);
+    }
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       const error = new Error(body?.error || "Request failed (" + response.status + ")");

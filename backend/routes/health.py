@@ -5,6 +5,11 @@ from backend.repositories import get_repository
 health = Blueprint("health", __name__)
 
 
+@health.get("/live")
+def check_liveness():
+    return jsonify(status="ok")
+
+
 @health.get("/health")
 def check_health():
     try:

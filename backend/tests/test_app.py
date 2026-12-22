@@ -253,3 +253,30 @@ def test_unavailable_storage():
         response = client.get("/api/tasks")
     assert response.status_code == 503
     assert response.json == {"error": "Task storage unavailable"}
+
+
+def test_liveness_does_not_initialize_storage():
+    calls = []
+
+    def unavailable():
+        calls.append(1)
+        raise RuntimeError("YDB offline")
+
+    client = create_app(unavailable).test_client()
+    assert client.get("/live").status_code == 200
+    assert not calls
+    assert client.get("/health").status_code == 503
+    assert client.get("/live").status_code == 200
+    assert calls == [1]
+
+
+def test_instance_header_identifies_host(monkeypatch, memory):
+    def probe(host):
+        monkeypatch.setattr("socket.gethostname", lambda: host)
+        client = create_app(lambda: memory).test_client()
+        instance = client.get("/health").headers["X-Backend-Instance"]
+        assert instance == client.get("/api/tasks").headers["X-Backend-Instance"]
+        assert host not in instance
+        return instance
+
+    assert probe("backend-a") == probe("backend-a") != probe("backend-b")

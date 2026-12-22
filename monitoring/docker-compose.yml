@@ -1,0 +1,81 @@
+name: task-manager-local
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+      # Gunicorn shares this network namespace to keep /metrics loopback-only.
+      - "127.0.0.1:8080:8080"
+    networks:
+      default:
+        aliases: [task-app]
+
+  app:
+    build:
+      context: ..
+      dockerfile: monitoring/Dockerfile
+    network_mode: service:prometheus
+    environment:
+      YDB_ENDPOINT: ${YDB_ENDPOINT:-}
+      YDB_DATABASE: ${YDB_DATABASE:-}
+      YDB_ACCESS_TOKEN_CREDENTIALS: ${YDB_ACCESS_TOKEN_CREDENTIALS:-}
+    healthcheck:
+      # /health also requires YDB. This check tests the web process alone.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mailpit:1025
+      GF_SMTP_FROM_ADDRESS: alerts@task-manager.test
+      GF_SMTP_FROM_NAME: Cloud Task Manager
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    ports:
+      - "127.0.0.1:9115:9115"
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.time
+    ports:
+      - "127.0.0.1:9100:9100"
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+volumes:
+  grafana-data:
+  prometheus-data:

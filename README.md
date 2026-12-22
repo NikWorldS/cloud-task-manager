@@ -11,7 +11,7 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 - Yandex Application Load Balancer
 - Yandex Virtual Private Cloud
 - Yandex Object Storage
-- Yandex Monium
+- Prometheus client for Python
 - Terraform
 - pytest
 
@@ -203,17 +203,22 @@ The bucket has listing disabled. The HTML is generated on the VM and references 
 
 ## Monitoring
 
-Yandex Monitoring was discontinued on 2026-12-01. Metrics are now served by Monium, so this project does not include an unverified Terraform Monitoring resource or deploy a dashboard/alarm.
+Run `python -m backend.app` and open [the local Prometheus endpoint](http://127.0.0.1:8080/metrics).
+It works without YDB. Only loopback clients can scrape it. The current ALB connects from a remote address and receives 404. Do not forward the endpoint through a local public proxy.
 
-After deployment and after verifying the current Monium console/API, create one dashboard with:
+| Series | Meaning |
+| --- | --- |
+| `http_requests_total` | Responses by method, route template and status. Exclude `route="/health"` when measuring user traffic. |
+| `http_request_duration_seconds` | Flask response time histogram by method and route, excluding network transfer. |
+| `ydb_requests_total`, `ydb_errors_total` | Logical operations by name, including connection attempts. Retries count once. |
+| `ydb_request_duration_seconds` | Time per operation including retries. |
+| `tasks_created_total`, `tasks_completed_total`, `tasks_deleted_total` | Successful writes. Completion counts transitions from false to true. |
 
-- Requests: `load_balancer.requests_count_per_second`, service `application-load-balancer`, label `load_balancer=<ALB ID>`, and optionally `code`
-- Latency: histogram `load_balancer.requests_latency_milliseconds`, service `application-load-balancer`, label `load_balancer=<ALB ID>`
-- 5xx: `load_balancer.requests_count_per_second{code=~"5.."}` with the `load_balancer` label
+Scrapes do not count as traffic. Metrics contain no task titles or IDs. These are process counters, not a durable audit log.
 
-Create a 5xx alert in Monium with the 5xx query, an evaluation period of 5 minutes, and a threshold greater than 0 requests/second (or a course-specific threshold). Attach a notification channel only after verifying the current Monium alert syntax and channel format.
+On Linux, run `gunicorn --config backend/gunicorn_conf.py --workers 2 backend.app:app` from the repository root without preload. Each master creates a private temporary directory before its workers import the client. Workers share counter and histogram data until the master restarts. See [multiprocess mode](https://prometheus.github.io/client_python/multiprocess/).
 
-The exact dashboard widget schema and alert API are unverified here. Use only values confirmed in the deployed Monium interface or current product documentation.
+The collector, remote access, Grafana dashboards and notification delivery are planned separately.
 
 ## Deployment prerequisites and unverified platform checks
 
@@ -234,7 +239,7 @@ terraform test
 
 Changes to the rendered cloud-init payload (backend code, requirements, HTML or runtime settings) replace the single VM. Expect downtime during startup and loss of files on the boot disk. Tasks live in YDB. Changes limited to CSS, JavaScript or SVG update the corresponding bucket objects.
 
-These tests do not verify live permissions, image availability, VM startup, YDB connectivity or ALB health. Review the authenticated plan before applying. Monium dashboards and alerts are configured manually.
+These tests do not verify live permissions, image availability, VM startup, YDB connectivity or ALB health. Review the authenticated plan before applying.
 
 
 ## План завершения и подготовки к защите
@@ -261,7 +266,7 @@ These tests do not verify live permissions, image availability, VM startup, YDB 
 ### 4. Проверить результат в облаке
 Откройте адрес ALB и выполните полный сценарий CRUD. Обновите страницу и перезапустите приложение или VM: задачи должны сохраниться в YDB. Проверьте ошибки ввода и недоступность зависимостей. Сохраните результаты и скриншоты без секретов.
 
-После проверки актуального интерфейса Monium подготовьте панель с запросами, задержкой и 5xx и настройте алерт, как описано в Monitoring. Схема виджетов и API в проекте не подтверждены; сверьте их с актуальной документацией. Учебная схема использует HTTP; если требуется защищённый публичный доступ, отдельно настройте и проверьте HTTPS.
+Проверить локальные метрики можно через GET /metrics на 127.0.0.1. Для защиты потребуется показать дашборд и получение тестового уведомления. Учебная схема использует HTTP; если требуется защищённый публичный доступ, отдельно настройте и проверьте HTTPS.
 
 ### 5. Подготовить материалы и демонстрацию
 Подготовьте описание задачи, требований и реализованных возможностей; схему Browser → ALB → VM/Flask → YDB и Object Storage для статики; объяснение Terraform, сетевых правил и сервисного аккаунта. Покажите отдельно, что тестируется локально, а что проверено в реальном облаке.

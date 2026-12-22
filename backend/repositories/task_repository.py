@@ -39,7 +39,8 @@ def utc_now():
 
 
 class YdbTaskRepository:
-    def __init__(self, endpoint, database):
+    def __init__(self, endpoint, database, *, metrics):
+        self.metrics = metrics
         if not endpoint or not database:
             raise RuntimeError("YDB_ENDPOINT and YDB_DATABASE are required")
 
@@ -60,7 +61,11 @@ class YdbTaskRepository:
     def close(self):
         self.driver.stop()
 
-    def execute(self, yql, parameters=None):
+    def _run(self, name, operation):
+        with self.metrics.observe_ydb(name):
+            return self.pool.retry_operation_sync(operation)
+
+    def execute(self, yql, parameters=None, *, name="query"):
         def operation(session):
             prepared = session.prepare(yql)
             return session.transaction(ydb.SerializableReadWrite()).execute(
@@ -69,7 +74,7 @@ class YdbTaskRepository:
                 commit_tx=True,
             )
 
-        return self.pool.retry_operation_sync(operation)
+        return self._run(name, operation)
 
     def init(self):
         def create_table(session):
@@ -86,17 +91,17 @@ class YdbTaskRepository:
                 """
             )
 
-        self.pool.retry_operation_sync(create_table)
+        self._run("init", create_table)
 
     def check(self):
-        self.execute(SELECT_TASKS + " LIMIT 1;")
+        self.execute(SELECT_TASKS + " LIMIT 1;", name="health")
         return True  # A successful read of an empty table is healthy.
 
     def list(self):
-        return [dict(row) for row in self.execute(SELECT_TASKS)[0].rows]
+        return [dict(row) for row in self.execute(SELECT_TASKS, name="list")[0].rows]
 
     def get(self, task_id):
-        rows = self.execute(SELECT_ONE, {"$id": task_id})[0].rows
+        rows = self.execute(SELECT_ONE, {"$id": task_id}, name="get")[0].rows
         return dict(rows[0]) if rows else None
 
     def create(self, title):
@@ -108,7 +113,8 @@ class YdbTaskRepository:
             "created_at": now,
             "updated_at": now,
         }
-        self.execute(INSERT_ONE, parameters(task))
+        self.execute(INSERT_ONE, parameters(task), name="create")
+        self.metrics.created.inc()
         return task
 
     def _modify(self, task_id, change):
@@ -123,15 +129,25 @@ class YdbTaskRepository:
                     tx.rollback()
                     return None
                 task = dict(rows[0])
+                was_completed = task.get("completed")
                 if change is None:
                     values = key
                 else:
                     task.update(change(task), updated_at=utc_now())
                     values = parameters(task)
                 tx.execute(write, values, commit_tx=True)
-                return task
+                return task, was_completed
 
-        return self.pool.retry_operation_sync(operation)
+        result = self._run("delete" if change is None else "update", operation)
+        if result is None:
+            return None
+        task, was_completed = result
+        # Only count the committed attempt, even if YDB retried the callback.
+        if change is None:
+            self.metrics.deleted.inc()
+        elif was_completed is False and task["completed"] is True:
+            self.metrics.completed.inc()
+        return task
 
     def update(self, task_id, **changes):
         patch = TaskUpdate.model_validate(changes).model_dump(exclude_unset=True)

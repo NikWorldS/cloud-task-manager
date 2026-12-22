@@ -8,12 +8,14 @@ from pydantic import ValidationError
 from ydb import convert
 
 from backend.app import create_app
+from backend.metrics import Metrics
 from backend.repositories.task_repository import YdbTaskRepository
 
 
 @pytest.fixture
 def repo():
     repository = object.__new__(YdbTaskRepository)
+    repository.metrics = Metrics()
     repository.pool = MagicMock()
     session = repository.session = MagicMock()
     session.prepare.side_effect = lambda query: query
@@ -75,6 +77,10 @@ def test_retry_rereads_and_preserves_changes(repo, tx):
     assert updated["title"] == "After"
     assert updated["completed"] is True
     assert session.transaction.call_count == 2
+    sample = repo.metrics.registry.get_sample_value
+    assert sample("tasks_completed_total") == 1
+    assert sample("ydb_requests_total", {"operation": "update"}) == 1
+    assert sample("ydb_errors_total", {"operation": "update"}) == 0
     assert "UPDATE tasks" in tx.execute.call_args.args[0]
     assert tx.execute.call_args.kwargs["commit_tx"] is True
 
@@ -127,3 +133,21 @@ def test_invalid_create_is_not_written(repo, tx):
     with pytest.raises(ValidationError):
         repo.create("  ")
     tx.execute.assert_not_called()
+
+
+def test_committed_task_metrics(repo, tx):
+    sample = repo.metrics.registry.get_sample_value
+    task = repo.create("private")
+    tx.execute.return_value = [SimpleNamespace(rows=[dict(task, completed=True)])]
+    repo.update(task["id"], completed=True)
+    assert sample("tasks_completed_total") == 0
+    assert repo.delete(task["id"])
+    tx.execute.return_value = [SimpleNamespace(rows=[])]
+    assert not repo.delete("missing")
+    tx.execute.side_effect = RuntimeError("write failed")
+    with pytest.raises(RuntimeError):
+        repo.create("failed")
+    assert sample("tasks_created_total") == 1
+    assert sample("tasks_deleted_total") == 1
+    assert sample("ydb_errors_total", {"operation": "create"}) == 1
+    assert sample("ydb_request_duration_seconds_count", {"operation": "create"}) == 2

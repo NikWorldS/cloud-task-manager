@@ -47,7 +47,7 @@ write_files:
       Environment=YDB_DATABASE=${ydb_database}
       Environment=YDB_METADATA_CREDENTIALS=1
       Environment=STATIC_BASE_URL=${static_base}
-      ExecStart=/opt/task-manager/.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 backend.app:app
+      ExecStart=/opt/task-manager/.venv/bin/gunicorn --config backend/gunicorn_conf.py --bind 0.0.0.0:8080 --workers 2 backend.app:app
       Restart=always
       RestartSec=5
 

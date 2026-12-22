@@ -101,3 +101,22 @@ run "change_delivery" {
     error_message = "Delivery changes must replace only the monitoring VM and keep its data disk."
   }
 }
+
+run "backend_ssd" {
+  command = plan
+  variables { backend_disk_type = "network-ssd" }
+  assert {
+    condition = (
+      yandex_compute_instance_group.backend.instance_template[0].boot_disk[0].initialize_params[0].type == "network-ssd" &&
+      yandex_compute_instance.monitoring[0].boot_disk[0].initialize_params[0].type == "network-hdd" &&
+      yandex_compute_disk.monitoring[0].type == "network-hdd"
+    )
+    error_message = "The backend disk choice must preserve the monitoring HDDs."
+  }
+}
+
+run "reject_unknown_disk" {
+  command = plan
+  variables { backend_disk_type = "unknown" }
+  expect_failures = [var.backend_disk_type]
+}

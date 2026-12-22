@@ -158,6 +158,26 @@ Open `http://127.0.0.1:8080/`. Without YDB, the page and assets load but task op
 
 On the VM, Cloud-init sets `YDB_METADATA_CREDENTIALS=1` to use the attached service account. Gunicorn reads the service environment and binds to port 8080. Do not upload the local `.env` to the VM.
 
+## Preview a fresh deployment
+
+From a clean checkout with Python 3.10+, Terraform and the YC CLI, run these commands in `terraform/` before creating any tfvars or local state. Substitute your profile name. The preview checks the default two-zone layout including monitoring.
+
+```powershell
+terraform init -lockfile=readonly
+terraform fmt -check -recursive
+terraform validate
+terraform test
+python preview.py --profile yc-devops-learn
+# If HDD quota is tight, compare an alternative with two SSD boot disks
+python preview.py --profile yc-devops-learn --ssd
+```
+
+The preview reads cloud quotas, then runs an authenticated plan using test SSH and Lockbox inputs. It never applies changes or writes a plan file. Exit 0 means the checked quotas and plan passed, 2 means the plan passed with quota issues, and 1 indicates a failed check. Capacity is shared and can change. A plan does not verify the secret, bucket name availability or permission to provision resources.
+
+The default layout needs 30 GiB HDD in A and 10 GiB HDD in D. With `--ssd` it needs 10 GiB SSD per zone and 20 GiB HDD in A. To use that alternative for a real deployment set `backend_disk_type = "network-ssd"` in your ignored tfvars **before** deployment. Changing disk types for an existing group may disrupt service. Compare pricing for three VMs, four public IPv4 addresses, four disks and two ALB zones. Include traffic, storage, YDB and Lockbox usage.
+
+For deployment replace the test inputs with your SSH public key, trusted /32 and a dedicated Lockbox secret as described in [the monitoring guide](monitoring/cloud/README.md). Leave Gmail disabled for Mailpit. Run a separate plan with the real inputs and review it before deploying.
+
 ## Deploy from the single Terraform root
 
 All infrastructure is in [`terraform/`](terraform/). This is the only Terraform root; there are no modules.
@@ -247,7 +267,7 @@ terraform test
 
 ### Backend rollout
 
-The fixed group runs two standard-v3 VMs with 2 vCPUs at 50%, 2 GiB RAM and a 10 GiB boot HDD each. Use different zones and disjoint subnets (defaults ru-central1-a and ru-central1-d). The group owns the ALB target group. ALB uses `/health` for routing. Instance Groups uses `/live` independently for recovery and ignores ALB readiness failures. Allow time for first boot and verify both targets before a failover test.
+The fixed group runs two standard-v3 VMs with 2 vCPUs at 50%, 2 GiB RAM and a 10 GiB boot disk each (HDD by default). Use different zones and disjoint subnets (defaults ru-central1-a and ru-central1-d). The group owns the ALB target group. ALB uses `/health` for routing. Instance Groups uses `/live` independently for recovery and ignores ALB readiness failures. Allow time for first boot and verify both targets before a failover test.
 
 The group controller receives compute.editor, alb.editor, vpc.user and vpc.publicAdmin in the project folder and iam.serviceAccounts.user on the application account only. The deploying identity must be allowed to grant these roles. The VM template only attaches the application account.
 

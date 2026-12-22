@@ -119,3 +119,13 @@ variable "secondary_subnet_cidr" {
   }
 }
 
+variable "backend_disk_type" {
+  type        = string
+  default     = "network-hdd"
+  description = "Boot disk type shared by both backend replicas."
+
+  validation {
+    condition     = contains(["network-hdd", "network-ssd"], var.backend_disk_type)
+    error_message = "Choose network-hdd or network-ssd for the backend group."
+  }
+}

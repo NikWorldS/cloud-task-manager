@@ -6,6 +6,9 @@ subnet_cidr           = "10.20.10.0/24"
 secondary_subnet_cidr = "10.20.11.0/24"
 bucket_name = "replace-with-globally-unique-name"
 
+# Optional when HDD quota is insufficient in either backend zone.
+# backend_disk_type = "network-ssd"
+
 # Authenticate outside Terraform with YC_TOKEN (see README).
 # SSH is off by default. A public key enables access from subnet_cidr.
 # Optionally allow one additional trusted administrator IP.

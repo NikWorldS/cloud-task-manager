@@ -46,6 +46,43 @@ Useful queries in Grafana Explore or Prometheus:
 
 To simulate downtime, run `docker compose stop app`. Prometheus stays up. After the next scrapes, both probes should read zero. Run `docker compose start app` and repeat the check.
 
+## Dashboard and alerts
+
+On an existing stack reload the new mounts with `docker compose up -d --no-deps --force-recreate grafana`. Open [Cloud Task Manager](http://127.0.0.1:3000/d/task-manager/cloud-task-manager) and [Alert rules](http://127.0.0.1:3000/alerting/list). Allow two minutes for the first evaluations. Run `python check_alerts.py` and enter the local Grafana admin password when prompted. It checks the dashboard queries, data source, alert evaluations and email routing without sending a message. The provisioning files own the dashboard, rules, email contact point and default notification policy. Use a dedicated Grafana instance because applying the policy replaces its routing tree.
+
+The top row shows web availability, YDB readiness, scrape status, API requests per second, 5xx percentage and p95 latency. The remaining charts cover Linux resources, probes, API status codes, latency, database operations and task changes. API panels use matched `/api/` routes only. With no API traffic the rate is zero and latency may have no samples. Open [the task list API](http://127.0.0.1:8080/api/tasks) several times across at least two scrape intervals to generate traffic.
+
+| Rule | Condition | Pending time |
+| --- | --- | --- |
+| ApplicationUnavailable | Home page fails the HTTP probe | 1 minute |
+| DatabaseUnavailable | Web responds but /health fails | 1 minute |
+| MetricsUnavailable | Any of five required scrape targets fails or disappears, or the query fails | 2 minutes |
+| HighServerErrorRate | More than 5% of matched API responses are 5xx over the last five minutes | None |
+| HighLatency | API p95 over the last five minutes exceeds 1 second | 5 minutes |
+| HighCPUUsage | CPU exceeds 85% | 5 minutes |
+| HighMemoryUsage | Memory exceeds 90% | 5 minutes |
+
+Grafana evaluates rules every 30 seconds. Notifications are grouped by rule, with a 10-second initial delay and reminders every four hours. A resolved message means that the condition cleared. Check both probes before concluding the database recovered. If Grafana itself stops, this stack cannot send notifications.
+
+### Local demonstration
+
+Use the default Compose file. All messages stay in [Mailpit](http://127.0.0.1:8025/). Without YDB, expect a DatabaseUnavailable email. To demonstrate an independent web outage:
+
+1. Run `docker compose stop app`. Leave Prometheus, Grafana and the exporters running.
+2. Wait for a new `[FIRING] Cloud Task Manager - ApplicationUnavailable` message, usually within two minutes.
+3. Run `docker compose start app` even if the notification failed. Check for a new `[RESOLVED]` email for the same rule.
+4. Run `python check.py` and inspect the availability chart. A separate database warning is expected without YDB.
+
+### Optional Gmail delivery
+
+This option sends real email, including pending alerts. Use only a recipient you control or have permission to notify. Do not enable it for the local demonstration.
+
+1. Use a sender account eligible for a [Google app password](https://support.google.com/accounts/answer/185833). Enable two-step verification. Never use the account password.
+2. Set `GMAIL_ADDRESS`, `ALERT_EMAIL` and `GRAFANA_ROOT_URL` in `monitoring/.env`. Use the Grafana base URL reachable by the recipient, including the trailing slash.
+3. Store the app password alone without spaces in `monitoring/secrets/gmail_app_password`. Limit file access to the deploying user and Docker. The directory is ignored by Git. The override mounts the secret into Grafana and requires STARTTLS on port 587.
+4. Validate with `docker compose -f docker-compose.yml -f compose.gmail.yml config --quiet`. When ready, use the same two files with `up -d --no-deps --force-recreate grafana` instead of `config --quiet`.
+5. To switch back to Mailpit, run `docker compose -f docker-compose.yml up -d --no-deps --force-recreate grafana`. Revoke the app password when it is no longer needed.
+
 ## Stop and troubleshoot
 
 ```sh
@@ -54,4 +91,4 @@ docker compose logs --tail 50 app prometheus grafana
 docker compose down
 ```
 
-Prometheus keeps samples for up to seven days with a 1 GiB retention target. Its data and Grafana settings use named volumes that survive `down`. The Grafana admin password initializes only an empty volume. Mailpit messages are temporary. Grafana SMTP points to Mailpit. Alert rules, dashboards and Gmail delivery are separate steps.
+Prometheus keeps samples for up to seven days with a 1 GiB retention target. Its data and Grafana settings use named volumes that survive `down`. The Grafana admin password initializes only an empty volume. Mailpit messages are temporary. Grafana SMTP points to Mailpit. Use the Gmail override only when you intend to send real messages.

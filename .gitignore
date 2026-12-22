@@ -3,6 +3,7 @@
 .env.*
 !/.env.example
 !/monitoring/.env.example
+/monitoring/secrets/
 *.pem
 *.key
 credentials.json

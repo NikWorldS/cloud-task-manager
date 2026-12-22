@@ -219,7 +219,7 @@ Scrapes do not count as traffic. Metrics contain no task titles or IDs. These ar
 
 On Linux, run `gunicorn --config backend/gunicorn_conf.py --workers 2 backend.app:app` from the repository root without preload. Each master creates a private temporary directory before its workers import the client. Workers share counter and histogram data until the master restarts. See [multiprocess mode](https://prometheus.github.io/client_python/multiprocess/).
 
-See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. Cloud monitoring, dashboards and alerts are planned separately.
+See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. The [dashboard and alerts](monitoring/README.md#dashboard-and-alerts) use Mailpit locally. The Gmail override is opt-in. Deployment of the monitoring VM is a separate step.
 
 ## Deployment prerequisites and unverified platform checks
 

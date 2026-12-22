@@ -128,3 +128,18 @@ def test_lost_post_response_does_not_auto_retry(ui):
     pw.expect(field).to_have_value("Keep draft")
     pw.expect(page.locator("form button")).to_be_disabled()
     assert not pending
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_read_retries_once_on_gateway_error(ui, status):
+    page, pending = ui
+    attempts = []
+
+    def gateway(route):
+        attempts.append(route.request.method)
+        route.fulfill(status=status)
+
+    page.route("**/api/tasks", gateway)
+    page.locator("#refresh").click()
+    pw.expect(page.locator("#status")).to_contain_text("Could not load")
+    assert attempts == ["GET", "GET"]

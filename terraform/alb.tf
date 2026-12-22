@@ -9,10 +9,10 @@ resource "yandex_alb_backend_group" "task_manager" {
 
     healthcheck {
       healthcheck_port    = 8080
-      timeout             = "5s"
-      interval            = "10s"
+      timeout             = "3s"
+      interval            = "5s"
       healthy_threshold   = 2
-      unhealthy_threshold = 3
+      unhealthy_threshold = 2
 
       http_healthcheck {
         path = "/health"

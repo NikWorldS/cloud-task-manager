@@ -98,3 +98,24 @@ variable "vm_image_family" {
   }
 }
 
+variable "secondary_zone" {
+  type        = string
+  default     = "ru-central1-d"
+  description = "Secondary availability zone."
+
+  validation {
+    condition     = can(regex("^[a-z]+-[a-z]+[0-9]+-[a-z]$", var.secondary_zone))
+    error_message = "Use a zone name such as ru-central1-d."
+  }
+}
+
+variable "secondary_subnet_cidr" {
+  type    = string
+  default = "10.20.11.0/24"
+
+  validation {
+    condition     = try(cidrsubnet(var.secondary_subnet_cidr, 0, 0) == var.secondary_subnet_cidr && can(cidrnetmask(var.secondary_subnet_cidr)) && tonumber(split("/", var.secondary_subnet_cidr)[1]) >= 16 && tonumber(split("/", var.secondary_subnet_cidr)[1]) <= 28, false)
+    error_message = "Use an IPv4 network address with a prefix from /16 to /28."
+  }
+}
+

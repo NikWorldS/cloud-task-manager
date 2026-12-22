@@ -8,10 +8,10 @@ scrape_configs:
       - targets: ["127.0.0.1:9090"]
   - job_name: task-manager
     static_configs:
-      - targets: ["${app_ip}:9101"]
+      - targets: ${jsonencode([for host in app_hosts : "${host}:9101"])}
   - job_name: node
     static_configs:
-      - targets: ["${app_ip}:9100"]
+      - targets: ${jsonencode([for host in app_hosts : "${host}:9100"])}
   - job_name: blackbox
     static_configs:
       - targets: ["blackbox:9115"]
@@ -22,7 +22,7 @@ scrape_configs:
     static_configs:
       - targets: ["${alb_url}/"]
         labels: {check: web}
-      - targets: ["http://${app_ip}:9101/health"]
+      - targets: ${jsonencode([for host in app_hosts : "http://${host}:9101/health"])}
         labels: {check: database}
     relabel_configs:
       - source_labels: [__address__]

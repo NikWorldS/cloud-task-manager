@@ -11,6 +11,28 @@ resource "yandex_vpc_subnet" "task_manager" {
   network_id     = yandex_vpc_network.task_manager.id
 }
 
+resource "yandex_vpc_subnet" "secondary" {
+  name           = "task-manager-secondary"
+  folder_id      = var.folder_id
+  v4_cidr_blocks = [var.secondary_subnet_cidr]
+  zone           = var.secondary_zone
+  network_id     = yandex_vpc_network.task_manager.id
+
+  lifecycle {
+    precondition {
+      condition     = var.zone != var.secondary_zone
+      error_message = "Choose two distinct zones."
+    }
+    precondition {
+      condition = try(alltrue([for cidr in [var.subnet_cidr, var.secondary_subnet_cidr] :
+        cidrhost("${split("/", var.subnet_cidr)[0]}/${split("/", cidr)[1]}", 0) !=
+        cidrhost("${split("/", var.secondary_subnet_cidr)[0]}/${split("/", cidr)[1]}", 0)
+      ]), false)
+      error_message = "Use two non-overlapping IPv4 subnets."
+    }
+  }
+}
+
 resource "yandex_vpc_security_group" "alb" {
   name       = "task-manager-alb-sg"
   folder_id  = var.folder_id
@@ -47,6 +69,13 @@ resource "yandex_vpc_security_group" "vm" {
     port              = 8080
     security_group_id = yandex_vpc_security_group.alb.id
     description       = "Accept application traffic only from the ALB security group."
+  }
+
+  ingress {
+    protocol          = "TCP"
+    port              = 8080
+    predefined_target = "loadbalancer_healthchecks"
+    description       = "Instance Group liveness probes."
   }
 
   dynamic "ingress" {

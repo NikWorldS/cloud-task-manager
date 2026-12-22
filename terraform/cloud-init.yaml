@@ -28,7 +28,7 @@ write_files:%{ if monitoring }
 %{ for path, content in backend_sources }
   - path: /opt/task-manager/backend/${path}
     permissions: "0644"
-    encoding: b64
+    encoding: gzip+base64
     content: "${content}"
 %{ endfor }
   - path: /opt/task-manager/backend/requirements.txt

@@ -88,7 +88,7 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: 'min(up{job=~"task-manager|node|blackbox|http-probe"}) * (count(up{job=~"task-manager|node|blackbox|http-probe"}) == bool (5 + 3 * scalar(count(up{job="prometheus",deployment="cloud"}) or vector(0)))) or vector(0)'
+              expr: 'min(up{job=~"task-manager|node|blackbox|http-probe|public-api"}) * (count(up{job=~"task-manager|node|blackbox|http-probe|public-api"}) == bool (5 + 4 * scalar(count(up{job="prometheus",deployment="cloud"}) or vector(0)))) or vector(0)'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -281,6 +281,38 @@ groups:
               instant: true
               range: false
               expr: 'max(probe_success{job="http-probe",check="database"})'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-api
+        title: PublicApiUnavailable
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 18
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "GET /api/tasks failed through the public load balancer for one minute. Check ALB targets and YDB."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_success{job="public-api"}'
           - refId: B
             datasourceUid: __expr__
             model:

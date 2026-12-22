@@ -40,3 +40,21 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: blackbox:9115
+
+  # Sample the public read route without client retries or writes.
+  - job_name: public-api
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    metrics_path: /probe
+    params:
+      module: [http_ok]
+    static_configs:
+      - targets: ["${alb_url}/api/tasks"]
+        labels: {check: api}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

@@ -12,9 +12,9 @@ contactPoints:
           message: |
             {{ range .Alerts }}
             {{ .Labels.alertname }} ({{ .Labels.severity }}){{ with .Labels.replica }} · {{ . }}{{ end }}
-            {{ if eq .Status "resolved" }}Recovered at {{ .EndsAt }}{{ else }}{{ .Annotations.summary }}{{ end }}
-            Started at {{ .StartsAt }}
-            {{ .DashboardURL }}
+            {{ if eq .Status "resolved" }}Recovered at {{ .EndsAt | tz "Asia/Yekaterinburg" | date "02.01.2006 15:04:05 MST" }}{{ else }}{{ .Annotations.summary }}{{ end }}
+            Started at {{ .StartsAt | tz "Asia/Yekaterinburg" | date "02.01.2006 15:04:05 MST" }}
+            {{ with .DashboardURL }}Dashboard (SSH tunnel required) {{ . }}{{ end }}
             {{ end }}
 
 # This local Grafana instance is dedicated to the task manager.

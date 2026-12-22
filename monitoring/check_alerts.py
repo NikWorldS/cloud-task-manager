@@ -29,7 +29,7 @@ def verify(password):
     if grafana("datasources/uid/prometheus/health")["status"] != "OK":
         raise SystemExit("Grafana cannot reach Prometheus")
 
-    expected_rules = {"tm-web", "tm-db", "tm-up", "tm-errors", "tm-p95", "tm-cpu", "tm-ram", "tm-partial", "tm-down"}
+    expected_rules = {"tm-api", "tm-web", "tm-db", "tm-up", "tm-errors", "tm-p95", "tm-cpu", "tm-ram", "tm-partial", "tm-down"}
     rules = grafana("v1/provisioning/alert-rules")
     names = {r["title"] for r in rules if r["uid"] in expected_rules}
     if len(names) != len(expected_rules):

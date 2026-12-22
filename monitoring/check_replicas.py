@@ -34,6 +34,9 @@ def cases():
             targets.append(f'up{{job="{job}",replica="{replica}"}}')
     samples = dict.fromkeys(targets[:5], "1x4")
     yield scenario("local", samples, check(QUERIES["tm-up"], {"{}": 1}))
+    targets.append('up{job="public-api"}')
+    yield scenario("unavailable public API", {'probe_success{job="public-api"}': "0x4"},
+                   check(QUERIES["tm-api"], {'probe_success{job="public-api"}': 0}))
     samples = dict.fromkeys(targets, "1x4")
     samples['up{job="prometheus",deployment="cloud"}'] = "1x4"
     yield scenario("cloud", samples, check(QUERIES["tm-up"], {"{}": 1}))

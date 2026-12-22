@@ -49,6 +49,12 @@ run "enabled" {
       !one(yandex_compute_instance.monitoring[0].secondary_disk).auto_delete &&
       strcontains(output.monitoring_tunnel, "8325") &&
       length(local.app_hosts) == 2 &&
+      yamldecode(local.monitor_files["prometheus/prometheus.yml"]).scrape_configs[0].static_configs[0].labels.deployment == "cloud" &&
+      alltrue([for index in [1, 2, 4] :
+        toset([for target in yamldecode(local.monitor_files["prometheus/prometheus.yml"]).scrape_configs[index].static_configs :
+          target.labels.replica if can(target.labels.replica)
+        ]) == toset(["task-manager-app-1", "task-manager-app-2"])
+      ]) &&
       yandex_compute_disk.monitoring[0].size == 10 &&
       yandex_compute_instance.monitoring[0].resources[0].memory == 2 &&
       strcontains(local.monitor_files["prometheus/prometheus.yml"], "${output.alb_public_address}/") &&

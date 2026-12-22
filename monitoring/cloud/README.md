@@ -32,7 +32,7 @@ terraform plan
 
 The last command needs the authenticated provider and project inputs described in the root README. Check the group template, monitoring VM replacements, disk actions and access grants before applying the reviewed configuration. After deployment, run `terraform output -raw monitoring_tunnel`. Run the displayed SSH command in a separate terminal, supplying `-i` before the destination if the key is outside your SSH agent. Verify the host fingerprint.
 
-- [Grafana](http://127.0.0.1:3300/d/task-manager/cloud-task-manager) uses login `admin` and the initial Lockbox password. In Explore run `up` and `probe_success`. Check the seven alert rules.
+- [Grafana](http://127.0.0.1:3300/d/task-manager/cloud-task-manager) uses login `admin` and the initial Lockbox password. In Explore run `up` and `probe_success`. Check the nine alert rules. Expect two ready backends and eight successful scrape targets excluding Prometheus itself. Compare traffic and CPU by replica. If one backend fails readiness for a minute, expect BackendDegraded. If neither is ready, expect NoBackendReady. HTTP 503 on the private readiness check also triggers DatabaseUnavailable. A failed scrape is tracked separately.
 - [Mailpit](http://127.0.0.1:8325/) is available through the tunnel in the default mode. Use the Grafana contact point test and verify the new message. The Gmail mode omits Mailpit.
 - The dashboard links in emails use the tunnel address. Other users need their own authorized tunnel.
 - On the monitoring VM inspect `cloud-init status --long`, `findmnt /srv/monitor-data` and `sudo journalctl -u task-monitor.service`. On each application VM check `sudo systemctl status task-manager nginx prometheus-node-exporter`.

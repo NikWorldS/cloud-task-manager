@@ -44,21 +44,25 @@ Useful queries in Grafana Explore or Prometheus:
 - `up{job="task-manager"}` tracks whether the metrics endpoint can be scraped.
 - `probe_success{job="http-probe"}` shows availability by check. A successful scrape can report a failed HTTP probe.
 - `probe_http_status_code{check="database"}` shows the status of `/health`.
-- `sum by (status) (rate(http_requests_total{route!="/health"}[5m]))` includes the periodic web probe. Use API route filters for user traffic.
+- `sum by (status) (rate(http_requests_total{route!~"/health|/live"}[5m]))` includes the periodic web probe. Use API route filters for user traffic.
 
 To simulate downtime, run `docker compose stop app`. Prometheus stays up. After the next scrapes, both probes should read zero. Run `docker compose start app` and repeat the check.
 
 ## Dashboard and alerts
 
-On an existing stack reload the new mounts with `docker compose up -d --no-deps --force-recreate grafana`. Open [Cloud Task Manager](http://127.0.0.1:3000/d/task-manager/cloud-task-manager) and [Alert rules](http://127.0.0.1:3000/alerting/list). Allow two minutes for the first evaluations. Run `python check_alerts.py` and enter the local Grafana admin password when prompted. It checks the dashboard queries, data source, alert evaluations and email routing without sending a message. The provisioning files own the dashboard, rules, email contact point and default notification policy. Use a dedicated Grafana instance because applying the policy replaces its routing tree.
+After pulling this change, run `docker compose up -d --force-recreate prometheus app grafana` to reload both configurations and the shared network namespace. Open [Cloud Task Manager](http://127.0.0.1:3000/d/task-manager/cloud-task-manager) and [Alert rules](http://127.0.0.1:3000/alerting/list). Allow two minutes for the first evaluations. Run `python check_alerts.py` and enter the local Grafana admin password when prompted. It checks the dashboard queries, data source, alert evaluations and email routing without sending a message. The provisioning files own the dashboard, rules, email contact point and default notification policy. Use a dedicated Grafana instance because applying the policy replaces its routing tree.
 
-The top row shows web availability, YDB readiness, scrape status, API requests per second, 5xx percentage and p95 latency. The remaining charts cover Linux resources, probes, API status codes, latency, database operations and task changes. API panels use matched `/api/` routes only. With no API traffic the rate is zero and latency may have no samples. Open [the task list API](http://127.0.0.1:8080/api/tasks) several times across at least two scrape intervals to generate traffic.
+Run `python check_replicas.py` with promtool on PATH (or specify the binary as the first argument) to exercise synthetic failures, CPU and traffic split without sending email.
+
+The top row shows web availability, readiness of at least one backend, scrape status, API requests per second, 5xx percentage and p95 latency. Compare ready and configured backend counts, API request rates and traffic share by replica. A traffic share of zero is normal with no traffic. The remaining charts cover per-host Linux resources, probes, API status codes, latency, database operations and task changes. API panels use matched `/api/` routes only. With no API traffic the rate is zero and latency may have no samples. Open [the task list API](http://127.0.0.1:8080/api/tasks) several times across at least two scrape intervals to generate traffic.
 
 | Rule | Condition | Pending time |
 | --- | --- | --- |
 | ApplicationUnavailable | Home page fails the HTTP probe | 1 minute |
-| DatabaseUnavailable | /health returns 503 or fails while the web probe succeeds | 1 minute |
-| MetricsUnavailable | Any of five required scrape targets fails or disappears, or the query fails | 2 minutes |
+| DatabaseUnavailable | A backend /health returns HTTP 503 | 1 minute |
+| MetricsUnavailable | Any required scrape target (five locally, eight in the cloud) fails or disappears, or the query fails | 2 minutes |
+| BackendDegraded | A backend fails readiness while another passes | 1 minute |
+| NoBackendReady | All readiness probes fail, including a shared YDB outage | 1 minute |
 | HighServerErrorRate | More than 5% of matched API responses are 5xx over the last five minutes | None |
 | HighLatency | API p95 over the last five minutes exceeds 1 second | 5 minutes |
 | HighCPUUsage | CPU exceeds 85% | 5 minutes |

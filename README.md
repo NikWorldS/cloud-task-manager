@@ -1,6 +1,6 @@
 # Yandex Cloud Task Manager
 
-A small persistent task manager for a Yandex Cloud course. The Flask application uses YDB Serverless for CRUD storage, Yandex Object Storage serves only the public CSS, JavaScript, and SVG assets, and an Application Load Balancer routes HTTP traffic to a VM target.
+A small persistent task manager for a Yandex Cloud course. The Flask application uses YDB Serverless for CRUD storage, Yandex Object Storage serves only the public CSS, JavaScript, and SVG assets, and an Application Load Balancer routes HTTP traffic to two Flask replicas in a fixed-size Instance Group.
 
 ## Stack
 
@@ -96,7 +96,7 @@ Application Load Balancer
   |
   | HTTP :8080, restricted to ALB security group
   v
-Compute VM -> YDB Serverless (task CRUD)
+Instance Group (one VM in each of two zones) -> shared YDB Serverless (task CRUD)
   |
   +-- public CSS / JS / SVG <- Yandex Object Storage
 ```
@@ -184,12 +184,12 @@ terraform plan
 ## Ports
 
 - `80/tcp`: public ALB listener
-- `8080/tcp`: VM application and ALB health check; VM ingress is restricted to the ALB security group
+- `8080/tcp`: VM application and ALB health check; VM ingress accepts the ALB security group and platform health probes only
 - `22/tcp`: closed unless an SSH public key is configured. The monitoring VM accepts SSH only from the trusted administrator /32.
 - `9100/tcp` and `9101/tcp`: optional private application metrics and readiness, restricted to the monitoring security group.
 - egress: allowed from network resources so the VM can reach YDB, package repositories, and cloud metadata
 
-Set `ssh_public_key` to a single OpenSSH public key to allow SSH from `subnet_cidr`. For direct access, also set `ssh_admin_cidr` to your trusted public IPv4 address with /32. Use the default Ubuntu account. Changing the key replaces the VM.
+Set `ssh_public_key` to a single OpenSSH public key to allow SSH from `subnet_cidr`. For direct access, also set `ssh_admin_cidr` to your trusted public IPv4 address with /32. Use the default Ubuntu account. After changing the key, follow the rolling recreation procedure below.
 
 Cloud-init stops on setup errors and runs `pip check` before enabling Gunicorn. The service runs as the unprivileged `task-manager` user. Check `cloud-init status --long`, `/var/log/cloud-init-output.log` and `sudo journalctl -u task-manager` if startup fails.
 
@@ -232,7 +232,7 @@ See the [local monitoring guide](monitoring/README.md) for Compose startup, Graf
 
 The ALB security group includes the documented `predefined_target = "loadbalancer_healthchecks"` ingress rule on TCP port `30080`. This platform health-check ingress is separate from the application/backend health check.
 
-The VM security group permits `/health` traffic on `8080/tcp` only from the ALB security group. The ALB backend is also configured with target port `8080` and healthcheck port `8080`. No 30080 listener or Gunicorn process is used by this application.
+The VM security group permits port 8080 from the ALB security group and the predefined platform health check sources. The ALB backend is also configured with target port `8080` and healthcheck port `8080`. No 30080 listener or Gunicorn process is used by this application.
 
 ## Verification status
 
@@ -245,7 +245,24 @@ terraform validate
 terraform test
 ```
 
-Changes to the rendered cloud-init payload (backend code, requirements, HTML or runtime settings) replace the single VM. Expect downtime during startup and loss of files on the boot disk. Tasks live in YDB. Changes limited to CSS, JavaScript or SVG update the corresponding bucket objects.
+### Backend rollout
+
+The fixed group runs two standard-v3 VMs with 2 vCPUs at 50%, 2 GiB RAM and a 10 GiB boot HDD each. Use different zones and disjoint subnets (defaults ru-central1-a and ru-central1-d). The group owns the ALB target group. ALB uses `/health` for routing. Instance Groups uses `/live` independently for recovery and ignores ALB readiness failures. Allow time for first boot and verify both targets before a failover test.
+
+The group controller receives compute.editor, alb.editor, vpc.user and vpc.publicAdmin in the project folder and iam.serviceAccounts.user on the application account only. The deploying identity must be allowed to grant these roles. The VM template only attaches the application account.
+
+For an existing standalone deployment, inspect the removal of the old VM and target group before applying. Schedule downtime for that migration. The output `backend_group_id` replaces `vm_id`.
+
+Cloud-init installs the code on first boot. A template metadata update can restart existing VMs without rerunning first boot. After applying a changed bootstrap (backend, HTML, requirements, SSH or monitoring), check the instances and roll any stale deployment using the group policy. This recreates boot disks and loses local files. Check that both targets are healthy first.
+
+```powershell
+$group = terraform output -raw backend_group_id
+yc compute instance-group list-instances --id $group
+# Only for a reviewed deployment update, never during plan verification
+yc compute instance-group rolling-recreate --id $group --all
+```
+
+The policy permits one unavailable VM and no extra replicas. Verify each target and the X-Backend-Instance response header through the ALB after rollout. Tasks live in YDB. Changes limited to CSS, JavaScript or SVG update the corresponding bucket objects.
 
 These tests do not verify live permissions, image availability, VM startup, YDB connectivity or ALB health. Review the authenticated plan before applying.
 
@@ -277,7 +294,7 @@ These tests do not verify live permissions, image availability, VM startup, YDB 
 Проверить локальные метрики можно через GET /metrics на 127.0.0.1. Для защиты потребуется показать дашборд и получение тестового уведомления. Учебная схема использует HTTP; если требуется защищённый публичный доступ, отдельно настройте и проверьте HTTPS.
 
 ### 5. Подготовить материалы и демонстрацию
-Подготовьте описание задачи, требований и реализованных возможностей; схему Browser → ALB → VM/Flask → YDB и Object Storage для статики; объяснение Terraform, сетевых правил и сервисного аккаунта. Покажите отдельно, что тестируется локально, а что проверено в реальном облаке.
+Подготовьте описание задачи, требований и реализованных возможностей; схему Browser → ALB → Instance Group (2 × Flask) → YDB и Object Storage для статики; объяснение Terraform, сетевых правил и сервисного аккаунта. Покажите отдельно, что тестируется локально, а что проверено в реальном облаке.
 
 Подготовьте презентацию или отчёт в требуемом формате, ссылки на репозиторий и работающий адрес, результаты тестов, скриншоты ресурсов и мониторинга. Не показывайте секреты или state. Отрепетируйте создание и изменение задачи, отметку выполнения, обновление страницы и удаление; покажите здоровье ALB, YDB, статику и метрики.
 

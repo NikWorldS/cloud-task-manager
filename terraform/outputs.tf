@@ -1,6 +1,6 @@
-output "vm_id" {
-  description = "Compute instance ID for deployment checks."
-  value       = yandex_compute_instance.task_manager.id
+output "backend_group_id" {
+  description = "Compute instance group ID for deployment checks."
+  value       = yandex_compute_instance_group.backend.id
 }
 
 output "alb_public_address" {

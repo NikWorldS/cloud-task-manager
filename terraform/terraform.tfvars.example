@@ -1,6 +1,9 @@
 cloud_id    = "replace-me"
 folder_id   = "replace-me"
-zone        = "ru-central1-a"
+zone                  = "ru-central1-a"
+secondary_zone        = "ru-central1-d"
+subnet_cidr           = "10.20.10.0/24"
+secondary_subnet_cidr = "10.20.11.0/24"
 bucket_name = "replace-with-globally-unique-name"
 
 # Authenticate outside Terraform with YC_TOKEN (see README).

@@ -19,7 +19,7 @@ locals {
   monitor        = var.monitoring_secret_id != null
   monitoring_dir = "${path.module}/../monitoring"
   monitor_images = yamldecode(file("${local.monitoring_dir}/docker-compose.yml")).services
-  app_ip         = yandex_compute_instance.task_manager.network_interface[0].ip_address
+  app_hosts      = [for i in range(1, local.replicas + 1) : "${local.host_prefix}-${i}.ru-central1.internal"]
   alb_url        = "http://${yandex_alb_load_balancer.task_manager.listener[0].endpoint[0].address[0].external_ipv4_address[0].address}"
 
   # Explicit allowlist: never package .env, local secrets or an entire working tree.
@@ -39,8 +39,8 @@ locals {
       images = { for k in ["prometheus", "grafana", "blackbox", "mailpit"] : k => local.monitor_images[k].image }
     })
     "prometheus/prometheus.yml" = templatefile("${local.monitoring_dir}/cloud/prometheus.yml.tftpl", {
-      app_ip  = local.app_ip
-      alb_url = local.alb_url
+      app_hosts = local.app_hosts
+      alb_url   = local.alb_url
     })
   }) : {}
 
@@ -71,7 +71,7 @@ resource "yandex_compute_disk" "monitoring" {
   folder_id = var.folder_id
   zone      = var.zone
   type      = "network-hdd"
-  size      = 20
+  size      = 10
 }
 
 resource "terraform_data" "monitoring" {
@@ -96,14 +96,15 @@ resource "yandex_compute_instance" "monitoring" {
   }
 
   resources {
-    cores  = 2
-    memory = 4
+    cores         = 2
+    memory        = 2
+    core_fraction = 50
   }
 
   boot_disk {
     initialize_params {
       image_id = data.yandex_compute_image.ubuntu.id
-      size     = 20
+      size     = 10
       type     = "network-hdd"
     }
   }

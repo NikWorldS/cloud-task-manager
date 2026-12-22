@@ -20,6 +20,37 @@ variables {
 
 run "bootstrap" {
   command = apply
+  assert {
+    condition = (
+      yandex_compute_instance_group.backend.scale_policy[0].fixed_scale[0].size == 2 &&
+      toset(yandex_compute_instance_group.backend.allocation_policy[0].zones) == toset(["ru-central1-a", "ru-central1-d"]) &&
+      toset(yandex_compute_instance_group.backend.instance_template[0].network_interface[0].subnet_ids) == toset([yandex_vpc_subnet.task_manager.id, yandex_vpc_subnet.secondary.id]) &&
+      toset([for location in yandex_alb_load_balancer.task_manager.allocation_policy[0].location : location.zone_id]) == toset(local.zones) &&
+      yandex_compute_instance_group.backend.deploy_policy[0].max_unavailable == 1 &&
+      yandex_compute_instance_group.backend.deploy_policy[0].max_expansion == 0
+    )
+    error_message = "Use both zones and update one of two replicas at a time."
+  }
+  assert {
+    condition = (
+      yandex_compute_instance_group.backend.health_check[0].http_options[0].path == "/live" &&
+      yandex_compute_instance_group.backend.application_load_balancer[0].ignore_health_checks &&
+      one(yandex_alb_backend_group.task_manager.http_backend).healthcheck[0].http_healthcheck[0].path == "/health" &&
+      one(one(yandex_alb_backend_group.task_manager.http_backend).target_group_ids) == yandex_compute_instance_group.backend.application_load_balancer[0].target_group_id &&
+      anytrue([for r in yandex_vpc_security_group.vm.ingress : r.port == 8080 && r.predefined_target == "loadbalancer_healthchecks"])
+    )
+    error_message = "Use group liveness for recovery and ALB readiness only for routing."
+  }
+  assert {
+    condition = (
+      yandex_compute_instance_group.backend.service_account_id == yandex_iam_service_account.group.id &&
+      yandex_compute_instance_group.backend.instance_template[0].service_account_id == yandex_iam_service_account.vm.id &&
+      yandex_iam_service_account_iam_member.attach_app.service_account_id == yandex_iam_service_account.vm.id &&
+      yandex_compute_instance_group.backend.instance_template[0].resources[0].core_fraction == 50 &&
+      yandex_compute_instance_group.backend.instance_template[0].boot_disk[0].initialize_params[0].size == 10
+    )
+    error_message = "Keep management access separate from the application and respect the disk budget."
+  }
 
   assert {
     condition = (
@@ -53,9 +84,11 @@ run "bootstrap" {
     error_message = "The VM needs a TLS endpoint and a separate database path."
   }
   assert {
-    condition = alltrue([for path in ["backend/app.py", "backend/routes/tasks.py", "backend/requirements.txt", "frontend/index.html"] :
+    condition = (alltrue([for path in ["backend/app.py", "backend/routes/tasks.py", "backend/requirements.txt", "frontend/index.html"] :
       strcontains(local.cloud_init, "/opt/task-manager/${path}")
-    ]) && !strcontains(local.cloud_init, "/backend/tests/")
+      ]) && !strcontains(local.cloud_init, "/backend/tests/") &&
+      length(local.cloud_init) < 32000 &&
+    alltrue([for f in yamldecode(local.cloud_init).write_files : f.encoding == "gzip+base64" if endswith(f.path, ".py")]))
     error_message = "Check bootstrap files and test exclusion."
   }
   assert {
@@ -70,8 +103,8 @@ run "bootstrap" {
 run "unchanged" {
   command = plan
   assert {
-    condition     = yandex_compute_instance.task_manager.id == run.bootstrap.vm_id
-    error_message = "Identical inputs should preserve the VM."
+    condition     = yandex_compute_instance_group.backend.id == run.bootstrap.backend_group_id
+    error_message = "Identical inputs should preserve the group."
   }
 }
 
@@ -81,8 +114,8 @@ run "changed_bootstrap" {
     static_cdn_domain = "https://cdn.example.test/"
   }
   assert {
-    condition     = terraform_data.bootstrap.triggers_replace == sha256(local.cloud_init) && strcontains(local.cloud_init, "STATIC_BASE_URL=https://cdn.example.test")
-    error_message = "The bootstrap digest must reflect the new static URL."
+    condition     = yandex_compute_instance_group.backend.instance_template[0].metadata["user-data"] == local.cloud_init && strcontains(local.cloud_init, "STATIC_BASE_URL=https://cdn.example.test")
+    error_message = "The group template must reflect the new static URL."
   }
 }
 
@@ -92,8 +125,8 @@ run "redeploy" {
     static_cdn_domain = "https://cdn.example.test/"
   }
   assert {
-    condition     = output.vm_id != run.bootstrap.vm_id && output.ydb_database == run.bootstrap.ydb_database
-    error_message = "Changing cloud-init should replace the VM and preserve the database path."
+    condition     = output.backend_group_id == run.bootstrap.backend_group_id && output.ydb_database == run.bootstrap.ydb_database
+    error_message = "Changing cloud-init must preserve the group and the database path."
   }
 }
 
@@ -134,4 +167,16 @@ run "reject_bad_inputs" {
     vm_image_family   = ""
   }
   expect_failures = [var.cloud_id, var.folder_id, var.bucket_name, var.subnet_cidr, var.zone, var.static_cdn_domain, var.vm_image_family]
+}
+
+run "reject_duplicate_zones" {
+  command = plan
+  variables { secondary_zone = "ru-central1-a" }
+  expect_failures = [yandex_vpc_subnet.secondary]
+}
+
+run "reject_overlapping_subnets" {
+  command = plan
+  variables { secondary_subnet_cidr = "10.20.10.128/25" }
+  expect_failures = [yandex_vpc_subnet.secondary]
 }

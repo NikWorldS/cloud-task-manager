@@ -48,9 +48,15 @@ run "enabled" {
       yandex_lockbox_secret_iam_member.monitoring[0].role == "lockbox.payloadViewer" &&
       !one(yandex_compute_instance.monitoring[0].secondary_disk).auto_delete &&
       strcontains(output.monitoring_tunnel, "8325") &&
-      strcontains(local.monitor_files["prometheus/prometheus.yml"], "${local.app_ip}:9101") &&
+      length(local.app_hosts) == 2 &&
+      yandex_compute_disk.monitoring[0].size == 10 &&
+      yandex_compute_instance.monitoring[0].resources[0].memory == 2 &&
       strcontains(local.monitor_files["prometheus/prometheus.yml"], "${output.alb_public_address}/") &&
-      strcontains(local.monitor_files["prometheus/prometheus.yml"], "${local.app_ip}:9101/health")
+      alltrue([for host in ["task-manager-app-1.ru-central1.internal", "task-manager-app-2.ru-central1.internal"] :
+        strcontains(local.monitor_files["prometheus/prometheus.yml"], "${host}:9100") &&
+        strcontains(local.monitor_files["prometheus/prometheus.yml"], "${host}:9101") &&
+        strcontains(local.monitor_files["prometheus/prometheus.yml"], "${host}:9101/health")
+      ])
     )
     error_message = "Check Lockbox access, data disk lifetime, tunnel and real scrape targets."
   }
@@ -82,7 +88,7 @@ run "change_delivery" {
     condition = (
       output.monitoring_disk_id == run.enabled.monitoring_disk_id &&
       output.monitoring_vm_id != run.enabled.monitoring_vm_id &&
-      output.vm_id == run.enabled.vm_id &&
+      output.backend_group_id == run.enabled.backend_group_id &&
       !strcontains(output.monitoring_tunnel, "8325") &&
       strcontains(local.monitoring_init, "cloud/start.py ${var.monitoring_secret_id} gmail")
     )

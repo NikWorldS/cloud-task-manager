@@ -2,6 +2,23 @@
 
 A small persistent task manager for a Yandex Cloud course. The Flask application uses YDB Serverless for CRUD storage, Yandex Object Storage serves only the public CSS, JavaScript, and SVG assets, and an Application Load Balancer routes HTTP traffic to two Flask replicas in a fixed-size Instance Group.
 
+## Сдача проекта
+
+[Требования курса](https://urfuproject2026.website.yandexcloud.net/) · [Чек-лист демонстрации](docs/requirements.md)
+
+| № | Реализация | Где проверить |
+|---|---|---|
+| 01 | CRUD задач | [Маршруты](backend/routes/tasks.py), [интерфейс](frontend/index.html) |
+| 02 | Python, Flask, JavaScript | [Запуск](#run-locally), [зависимости](backend/requirements.txt) |
+| 03 | CSS, JS и SVG загружает браузер из Object Storage | [Публикация](terraform/storage.tf) |
+| 04 | ALB и две реплики в Instance Group | [Балансировка](terraform/alb.tf), [испытания](docs/testing.md) |
+| 05 | Единый корень Terraform, Cloud-init, Lockbox | [Развёртывание](docs/deployment.md) |
+| 06 | VPC, две подсети, три группы безопасности | [Схема](docs/architecture.md) |
+| 07 | YDB Serverless хранит общие данные | [Репозитории](backend/repositories/), [БД](terraform/ydb.tf) |
+| 08 | Prometheus, Grafana, проверка HTTP и почта | [Мониторинг](docs/monitoring.md) |
+
+Учебный стенд доступен по HTTP без авторизации. Используйте только тестовые данные.
+
 ## Stack
 
 - Python 3.10+ and Flask 3.1.2
@@ -87,21 +104,7 @@ Without Playwright, pytest skips the browser module.
 
 ## Architecture
 
-```text
-Browser
-  |
-  | HTTP :80
-  v
-Application Load Balancer
-  |
-  | HTTP :8080, restricted to ALB security group
-  v
-Instance Group (one VM in each of two zones) -> shared YDB Serverless (task CRUD)
-  |
-  +-- public CSS / JS / SVG <- Yandex Object Storage
-```
-
-Only static assets in `frontend/css`, `frontend/js`, and `frontend/images` are public. The VM runs the server and YDB credentials are supplied through its attached service account. Do not publish the Flask source, YDB credentials, Terraform state, or `.tfvars`.
+[Network diagram and access rules](docs/architecture.md) · [Cloud deployment](docs/deployment.md) · [Tests](docs/testing.md) · [Monitoring](docs/monitoring.md)
 
 ## Local prerequisites
 
@@ -248,7 +251,7 @@ On Linux, run `gunicorn --config backend/gunicorn_conf.py --workers 2 backend.ap
 
 See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. The [dashboard and alerts](monitoring/README.md#dashboard-and-alerts) use Mailpit locally. The Gmail override is opt-in. Enable the [optional monitoring VM](monitoring/cloud/README.md) in the same Terraform root using a dedicated Lockbox secret and an SSH tunnel.
 
-## Deployment prerequisites and unverified platform checks
+## Platform health checks
 
 The ALB security group includes the documented `predefined_target = "loadbalancer_healthchecks"` ingress rule on TCP port `30080`. This platform health-check ingress is separate from the application/backend health check.
 
@@ -285,40 +288,3 @@ yc compute instance-group rolling-recreate --id $group --all
 The policy permits one unavailable VM and no extra replicas. Verify each target and the X-Backend-Instance response header through the ALB after rollout. Tasks live in YDB. Changes limited to CSS, JavaScript or SVG update the corresponding bucket objects.
 
 These tests do not verify live permissions, image availability, VM startup, YDB connectivity or ALB health. Review the authenticated plan before applying.
-
-
-## План завершения и подготовки к защите
-
-Этот план дополняет разделы Run locally, Deploy и Verification status выше. Он не заменяет критерии курса: сначала сверьте его с заданием преподавателя и отметьте обязательные артефакты, сроки и условия демонстрации.
-
-### 1. Проверить требования и текущее состояние
-Сопоставьте требования курса с функциями приложения и облачными сервисами; составьте список того, что ещё не выполнено. Зафиксируйте фактические результаты отдельно от планов: на момент описания в Verification status развёртывание и интеграции в Yandex Cloud не были проверены.
-
-### 2. Проверить приложение локально
-Подготовьте Python 3.10+, создайте .venv, установите backend/requirements-dev.txt и выполните python -m pytest -q по разделу Run locally. Запишите результат и исправьте ошибки. Unit-тесты используют память, поэтому их успех не подтверждает работу настоящей YDB.
-
-Для локального запуска с YDB подготовьте endpoint и путь базы, временные учётные данные в файле .env (STATIC_BASE_URL необязателен); запустите Flask по инструкции выше. Проверьте страницу, создание, просмотр, изменение, отметку выполнения и удаление задач, а также некорректный ввод.
-
-### 3. Подготовить и проверить облако
-Подготовьте аккаунт Yandex Cloud с доступом к нужным сервисам, cloud ID, folder ID и уникальное имя бакета. Проверьте квоты и оцените стоимость ресурсов на время работы и защиты.
-
-В terraform скопируйте terraform.tfvars.example в terraform.tfvars и заполните параметры. Для авторизации используйте временный IAM-токен через YC_TOKEN по инструкции в разделе Deploy. Не публикуйте ключи, токены, tfvars и Terraform state.
-
-Выполните terraform init и terraform validate, разберите диагностику и сверьте несовместимости с документацией. Изучите terraform plan: какие ресурсы будут созданы, их настройки и расходы. Только после проверки плана развёртывайте инфраструктуру с terraform apply.
-
-Проверьте вывод alb_public_address, состояние VM и Application Load Balancer, health check, доступ VM к YDB и загрузку CSS, JavaScript и изображений из Object Storage. При ошибках изучите диагностику Terraform, состояние ресурсов и журналы приложения; повторите проверки после исправлений.
-
-### 4. Проверить результат в облаке
-Откройте адрес ALB и выполните полный сценарий CRUD. Обновите страницу и перезапустите приложение или VM: задачи должны сохраниться в YDB. Проверьте ошибки ввода и недоступность зависимостей. Сохраните результаты и скриншоты без секретов.
-
-Проверить локальные метрики можно через GET /metrics на 127.0.0.1. Для защиты потребуется показать дашборд и получение тестового уведомления. Учебная схема использует HTTP; если требуется защищённый публичный доступ, отдельно настройте и проверьте HTTPS.
-
-### 5. Подготовить материалы и демонстрацию
-Подготовьте описание задачи, требований и реализованных возможностей; схему Browser → ALB → Instance Group (2 × Flask) → YDB и Object Storage для статики; объяснение Terraform, сетевых правил и сервисного аккаунта. Покажите отдельно, что тестируется локально, а что проверено в реальном облаке.
-
-Подготовьте презентацию или отчёт в требуемом формате, ссылки на репозиторий и работающий адрес, результаты тестов, скриншоты ресурсов и мониторинга. Не показывайте секреты или state. Отрепетируйте создание и изменение задачи, отметку выполнения, обновление страницы и удаление; покажите здоровье ALB, YDB, статику и метрики.
-
-Подготовьте резервные скриншоты или запись на случай сбоев сети; честно обозначьте ограничения и ещё не проверенные пункты. Заранее проверьте регламент выступления и возможность доступа к демонстрации.
-
-### 6. После защиты
-Сохраните материалы и данные по условиям курса. Если облачные ресурсы больше не нужны, сначала определите, что сохранить, затем проверьте план удаления и стоимость; после согласованного удаления проверьте оставшиеся ресурсы и начисления.

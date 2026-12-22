@@ -91,7 +91,11 @@ class YdbTaskRepository:
                 """
             )
 
-        self._run("init", create_table)
+        try:
+            self._run("init", create_table)
+        except ydb.AlreadyExists:
+            # Another worker may have won the DDL race. Verify the table is usable.
+            self.check()
 
     def check(self):
         self.execute(SELECT_TASKS + " LIMIT 1;", name="health")

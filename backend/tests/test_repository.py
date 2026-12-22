@@ -151,3 +151,31 @@ def test_committed_task_metrics(repo, tx):
     assert sample("tasks_deleted_total") == 1
     assert sample("ydb_errors_total", {"operation": "create"}) == 1
     assert sample("ydb_request_duration_seconds_count", {"operation": "create"}) == 2
+
+
+def test_concurrent_table_creation_verifies_schema(repo, tx):
+    repo.session.execute_scheme.side_effect = ydb.AlreadyExists("concurrent create")
+    YdbTaskRepository.init(repo)
+    assert "CREATE TABLE IF NOT EXISTS" in repo.session.execute_scheme.call_args.args[0]
+    assert "FROM tasks LIMIT 1" in tx.execute.call_args.args[0]
+
+    tx.execute.side_effect = ydb.SchemeError("wrong schema")
+    with pytest.raises(ydb.SchemeError):
+        YdbTaskRepository.init(repo)
+
+
+def test_concurrent_delete_during_update_retry(repo, tx):
+    row = repo.create("Before")
+
+    def retry(operation):
+        with pytest.raises(ydb.Aborted):
+            operation(repo.session)
+        return operation(repo.session)
+
+    repo.pool.retry_operation_sync.side_effect = retry
+    tx.execute.side_effect = [
+        [SimpleNamespace(rows=[row])], ydb.Aborted("deleted"), [SimpleNamespace(rows=[])]
+    ]
+    assert repo.update(row["id"], completed=True) is None
+    tx.rollback.assert_called_once()
+    assert repo.metrics.registry.get_sample_value("tasks_completed_total") == 0

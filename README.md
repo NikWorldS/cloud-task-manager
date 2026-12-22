@@ -26,6 +26,12 @@ Run Python commands from the repository root. Without `STATIC_BASE_URL`, Flask s
 
 ### Backend API
 
+- `GET /live` checks the HTTP process without opening YDB. Use this for VM recovery.
+- `GET /health` checks YDB readiness and returns 503 on failure. Use this for ALB routing.
+- `X-Backend-Instance` identifies the responding host across Gunicorn workers. Compare it on repeated API requests through the load balancer. Distribution need not alternate.
+- Each worker initializes the shared table lazily with idempotent DDL. Conflicting updates retry the full serializable transaction and reread the row before applying the patch.
+
+
 - `backend/app.py` builds the Flask app and registers JSON error handlers.
 - `backend/config.py` reads settings. The local launcher loads the root `.env` first.
 - `backend/routes/` contains the task and health blueprints.
@@ -210,7 +216,7 @@ It works without YDB. Only loopback clients can scrape it. The current ALB conne
 
 | Series | Meaning |
 | --- | --- |
-| `http_requests_total` | Responses by method, route template and status. Exclude `route="/health"` when measuring user traffic. |
+| `http_requests_total` | Responses by method, route template and status. Exclude probes with `route!~"/health|/live"` when measuring user traffic. |
 | `http_request_duration_seconds` | Flask response time histogram by method and route, excluding network transfer. |
 | `ydb_requests_total`, `ydb_errors_total` | Logical operations by name, including connection attempts. Retries count once. |
 | `ydb_request_duration_seconds` | Time per operation including retries. |

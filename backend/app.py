@@ -1,4 +1,6 @@
 import os
+import socket
+from hashlib import sha256
 
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
@@ -22,6 +24,14 @@ from backend.routes.tasks import InvalidTask, tasks
 def create_app(repository_factory=None):
     app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="/static")
     app.config.update(settings())
+
+    # All workers on the same VM share an opaque identifier.
+    instance_id = sha256(socket.gethostname().encode()).hexdigest()[:12]
+
+    @app.after_request
+    def identify_instance(response):
+        response.headers["X-Backend-Instance"] = instance_id
+        return response
 
     metrics = register_metrics(app)
 

@@ -82,7 +82,7 @@ resource "yandex_compute_instance_group" "backend" {
       initialize_params {
         image_id = data.yandex_compute_image.ubuntu.id
         size     = 10
-        type     = "network-hdd"
+        type     = var.backend_disk_type
       }
     }
     network_interface {

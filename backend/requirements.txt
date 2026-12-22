@@ -3,3 +3,4 @@ gunicorn==23.0.0
 ydb==3.21.1
 requests==2.34.2
 pydantic==2.14.4
+prometheus-client==0.27.0

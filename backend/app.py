@@ -12,6 +12,7 @@ if __name__ == "__main__" and not __package__:
 
 from backend.audit import audit_tasks
 from backend.config import FRONTEND, ROOT, settings
+from backend.metrics import register_metrics
 from backend.repositories import register_repository
 from backend.repositories.task_repository import YdbTaskRepository
 from backend.routes.health import health
@@ -22,8 +23,11 @@ def create_app(repository_factory=None):
     app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="/static")
     app.config.update(settings())
 
+    metrics = register_metrics(app)
+
     def connect():
-        return YdbTaskRepository(app.config["YDB_ENDPOINT"], app.config["YDB_DATABASE"])
+        with metrics.observe_ydb("connect"):
+            return YdbTaskRepository(app.config["YDB_ENDPOINT"], app.config["YDB_DATABASE"], metrics=metrics)
 
     register_repository(app, repository_factory or connect)
     app.cli.add_command(audit_tasks)

@@ -17,6 +17,7 @@ resource "yandex_ydb_database_iam_member" "vm_ydb_editor" {
 locals {
   static_base_url = var.static_cdn_domain != "" ? trimsuffix(var.static_cdn_domain, "/") : "https://storage.yandexcloud.net/${yandex_storage_bucket.static.bucket}"
   cloud_init = templatefile("${path.module}/cloud-init.yaml", {
+    monitoring     = local.monitor
     ydb_endpoint   = "grpcs://${yandex_ydb_database_serverless.tasks.ydb_api_endpoint}"
     ydb_database   = yandex_ydb_database_serverless.tasks.database_path
     ssh_public_key = trimspace(var.ssh_public_key)

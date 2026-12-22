@@ -1,0 +1,50 @@
+name: task-manager-monitoring
+services:
+  prometheus:
+    image: ${images.prometheus}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=10GB
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /srv/monitor-data/prometheus:/prometheus
+
+  blackbox:
+    image: ${images.blackbox}
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+
+  mailpit:
+    image: ${images.mailpit}
+    profiles: [mailpit]
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  grafana:
+    image: ${images.grafana}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mailpit:1025
+      GF_SMTP_FROM_ADDRESS: alerts@task-manager.test
+      GF_SMTP_FROM_NAME: Cloud Task Manager
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3300/
+      ALERT_EMAIL: developer@task-manager.test
+    ports:
+      - "127.0.0.1:3000:3000"
+    secrets: [grafana_password]
+    volumes:
+      - /srv/monitor-data/grafana:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+
+secrets:
+  grafana_password:
+    file: ./secrets/grafana_password

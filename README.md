@@ -11,7 +11,7 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 - Yandex Application Load Balancer
 - Yandex Virtual Private Cloud
 - Yandex Object Storage
-- Prometheus client for Python
+- Prometheus, Grafana, Blackbox Exporter, Node Exporter and Mailpit (local Compose stack)
 - Terraform
 - pytest
 
@@ -19,6 +19,7 @@ A small persistent task manager for a Yandex Cloud course. The Flask application
 
 - `frontend/` contains the HTML page, styles, JavaScript and images.
 - `backend/` contains the Flask API, Python dependencies and tests.
+- [`monitoring/`](monitoring/README.md) runs the local stack with Docker Compose.
 - `terraform/` provisions the infrastructure and packages both directories.
 
 Run Python commands from the repository root. Without `STATIC_BASE_URL`, Flask serves local assets at `/static/`. Live CRUD still requires YDB.
@@ -218,7 +219,7 @@ Scrapes do not count as traffic. Metrics contain no task titles or IDs. These ar
 
 On Linux, run `gunicorn --config backend/gunicorn_conf.py --workers 2 backend.app:app` from the repository root without preload. Each master creates a private temporary directory before its workers import the client. Workers share counter and histogram data until the master restarts. See [multiprocess mode](https://prometheus.github.io/client_python/multiprocess/).
 
-The collector, remote access, Grafana dashboards and notification delivery are planned separately.
+See the [local monitoring guide](monitoring/README.md) for Compose startup, Grafana access and the smoke test. Cloud monitoring, dashboards and alerts are planned separately.
 
 ## Deployment prerequisites and unverified platform checks
 

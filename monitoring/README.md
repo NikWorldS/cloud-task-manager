@@ -60,7 +60,8 @@ The top row shows web availability, readiness of at least one backend, scrape st
 | --- | --- | --- |
 | ApplicationUnavailable | Home page fails the HTTP probe | 1 minute |
 | DatabaseUnavailable | A backend /health returns HTTP 503 | 1 minute |
-| MetricsUnavailable | Any required scrape target (five locally, eight in the cloud) fails or disappears, or the query fails | 2 minutes |
+| MetricsUnavailable | Any required scrape target (five locally, nine in the cloud) fails or disappears, or the query fails | 2 minutes |
+| PublicApiUnavailable | Cloud GET /api/tasks probe fails through ALB | 1 minute |
 | BackendDegraded | A backend fails readiness while another passes | 1 minute |
 | NoBackendReady | All readiness probes fail, including a shared YDB outage | 1 minute |
 | HighServerErrorRate | More than 5% of matched API responses are 5xx over the last five minutes | None |

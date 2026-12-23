@@ -1,13 +1,3 @@
-resource "yandex_alb_target_group" "task_manager" {
-  name      = "task-manager-targets"
-  folder_id = var.folder_id
-
-  target {
-    subnet_id  = yandex_vpc_subnet.task_manager.id
-    ip_address = yandex_compute_instance.task_manager.network_interface[0].ip_address
-  }
-}
-
 resource "yandex_alb_backend_group" "task_manager" {
   name      = "task-manager-backends"
   folder_id = var.folder_id
@@ -15,14 +5,14 @@ resource "yandex_alb_backend_group" "task_manager" {
   http_backend {
     name             = "task-manager-http"
     port             = 8080
-    target_group_ids = [yandex_alb_target_group.task_manager.id]
+    target_group_ids = [yandex_compute_instance_group.backend.application_load_balancer[0].target_group_id]
 
     healthcheck {
       healthcheck_port    = 8080
-      timeout             = "5s"
-      interval            = "10s"
+      timeout             = "3s"
+      interval            = "5s"
       healthy_threshold   = 2
-      unhealthy_threshold = 3
+      unhealthy_threshold = 2
 
       http_healthcheck {
         path = "/health"
@@ -57,6 +47,10 @@ resource "yandex_alb_load_balancer" "task_manager" {
   network_id = yandex_vpc_network.task_manager.id
 
   allocation_policy {
+    location {
+      zone_id   = var.secondary_zone
+      subnet_id = yandex_vpc_subnet.secondary.id
+    }
     location {
       zone_id   = var.zone
       subnet_id = yandex_vpc_subnet.task_manager.id

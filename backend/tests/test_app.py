@@ -1,6 +1,8 @@
 import pytest
 
-from backend import app as app_module
+import ydb
+
+from backend.app import create_app
 
 
 class MemoryRepository:
@@ -45,12 +47,16 @@ class MemoryRepository:
 
 
 @pytest.fixture
-def client(monkeypatch):
-    memory = MemoryRepository()
-    app_module.repository = memory
-    app_module.repository_initialization_error = None
-    app_module.app.config.update(TESTING=True)
-    with app_module.app.test_client() as test_client:
+def memory():
+    return MemoryRepository()
+
+
+@pytest.fixture
+def client(memory, monkeypatch):
+    monkeypatch.delenv("STATIC_BASE_URL", raising=False)
+    app = create_app(lambda: memory)
+    app.config.update(TESTING=True)
+    with app.test_client() as test_client:
         yield test_client
 
 
@@ -62,25 +68,21 @@ def test_health(client):
 
 def test_root_replaces_static_base(monkeypatch):
     monkeypatch.setenv("STATIC_BASE_URL", "https://assets.example")
-    app_module.app.config.update(TESTING=True)
-    with app_module.app.test_client() as test_client:
+    with create_app().test_client() as test_client:
         response = test_client.get("/")
     assert response.status_code == 200
     assert "https://assets.example/css/app.css" in response.get_data(as_text=True)
     assert "__STATIC_BASE_URL__" not in response.get_data(as_text=True)
 
 
-def test_degraded_health_without_database(client):
-    app_module.repository.ready = False
+def test_degraded_health_without_database(client, memory):
+    memory.ready = False
     response = client.get("/health")
     assert response.status_code == 503
     assert response.get_json() == {"status": "degraded", "database": "unavailable"}
 
 
-def test_repeated_health_reuses_initialized_repository(monkeypatch):
-    app_module.repository = None
-    app_module.repository_initialization_error = None
-
+def test_repeated_health_reuses_initialized_repository():
     class TrackingRepository(MemoryRepository):
         init_calls = 0
         check_calls = 0
@@ -92,10 +94,7 @@ def test_repeated_health_reuses_initialized_repository(monkeypatch):
             type(self).check_calls += 1
             return True
 
-    monkeypatch.setattr(app_module, "YdbTaskRepository", TrackingRepository)
-    app_module.app.config.update(TESTING=True)
-
-    with app_module.app.test_client() as test_client:
+    with create_app(TrackingRepository).test_client() as test_client:
         first = test_client.get("/health")
         second = test_client.get("/health")
 
@@ -105,29 +104,22 @@ def test_repeated_health_reuses_initialized_repository(monkeypatch):
     assert TrackingRepository.check_calls == 2
 
 
-def test_failed_initialization_retries_and_closes_candidate(monkeypatch):
-    app_module.repository = None
-    app_module.repository_initialization_error = None
-
+def test_failed_initialization_retries_and_closes_candidate():
     class FailingRepository(MemoryRepository):
         attempts = 0
         stopped = 0
 
         def __init__(self):
             super().__init__()
-            self.driver = self
             type(self).attempts += 1
 
         def init(self):
             raise RuntimeError("YDB unavailable")
 
-        def stop(self):
+        def close(self):
             type(self).stopped += 1
 
-    monkeypatch.setattr(app_module, "YdbTaskRepository", FailingRepository)
-    app_module.app.config.update(TESTING=True)
-
-    with app_module.app.test_client() as test_client:
+    with create_app(FailingRepository).test_client() as test_client:
         first = test_client.get("/health")
         second = test_client.get("/health")
 
@@ -187,10 +179,15 @@ def test_update_validation(client, payload):
     assert client.put(f"/api/tasks/{task_id}", json=payload).status_code == 400
 
 
-def test_local_frontend(client, monkeypatch):
-    monkeypatch.delenv("STATIC_BASE_URL", raising=False)
+def test_local_frontend(client):
     html = client.get("/").get_data(as_text=True)
-    for path in ("/static/css/app.css", "/static/js/app.js", "/static/images/cloud.svg"):
+    for path in (
+        "/static/css/app.css",
+        "/static/js/api.js",
+        "/static/js/tasks.js",
+        "/static/js/app.js",
+        "/static/images/cloud.svg",
+    ):
         assert path in html
         with client.get(path) as response:
             assert response.status_code == 200
@@ -205,5 +202,81 @@ def test_vm_metadata_credentials(monkeypatch):
     monkeypatch.setenv("YDB_METADATA_CREDENTIALS", "1")
     # Exercise SDK initialization without contacting the VM metadata service.
     monkeypatch.setattr(MetadataUrlCredentials, "_refresh", lambda self: None)
-    credentials = app_module.ydb.credentials_from_env_variables()
+    credentials = ydb.credentials_from_env_variables()
     assert isinstance(credentials, MetadataUrlCredentials)
+
+
+@pytest.mark.parametrize("method,path", [("POST", "/api/tasks"), ("PUT", "/api/tasks/id")])
+@pytest.mark.parametrize("body", ["[1]", "true", "null", "{}", "{", '{"title":null}', '{"x":1}'])
+def test_bad_input_does_not_connect_to_storage(method, path, body):
+    def unexpected_connection():
+        pytest.fail("Unexpected database access")
+
+    with create_app(unexpected_connection).test_client() as client:
+        response = client.open(path, method=method, data=body, content_type="application/json")
+    assert response.status_code == 400
+    assert response.get_json()["error"]
+
+
+def test_api_errors(client):
+    assert client.post("/api/tasks", data="hi").status_code == 415
+    response = client.patch("/api/tasks")
+    assert response.status_code == 405
+    assert "POST" in response.headers["Allow"]
+    assert response.is_json
+    response = client.post("/api/tasks", json={"title": " "})
+    assert response.json["details"][0]["loc"] == ["title"]
+    assert "input" not in response.json["details"][0]
+
+
+def test_invalid_storage_response_is_server_error(client, memory):
+    memory.tasks["1"] = {"title": "private"}
+    response = client.get("/api/tasks")
+    assert response.status_code == 500
+    assert response.json == {"error": "Internal server error"}
+
+
+def test_partial_update(client):
+    task = client.post("/api/tasks", json={"title": "  Start "}).json
+    assert task["title"] == "Start"
+    path = f"/api/tasks/{task['id']}"
+    assert client.put(path, json={"completed": True}).json["title"] == "Start"
+    assert client.put(path, json={"title": "End"}).json["completed"] is True
+    assert client.put(path, json={"completed": False}).json["completed"] is False
+
+
+def test_unavailable_storage():
+    def unavailable():
+        raise RuntimeError("private database details")
+
+    with create_app(unavailable).test_client() as client:
+        response = client.get("/api/tasks")
+    assert response.status_code == 503
+    assert response.json == {"error": "Task storage unavailable"}
+
+
+def test_liveness_does_not_initialize_storage():
+    calls = []
+
+    def unavailable():
+        calls.append(1)
+        raise RuntimeError("YDB offline")
+
+    client = create_app(unavailable).test_client()
+    assert client.get("/live").status_code == 200
+    assert not calls
+    assert client.get("/health").status_code == 503
+    assert client.get("/live").status_code == 200
+    assert calls == [1]
+
+
+def test_instance_header_identifies_host(monkeypatch, memory):
+    def probe(host):
+        monkeypatch.setattr("socket.gethostname", lambda: host)
+        client = create_app(lambda: memory).test_client()
+        instance = client.get("/health").headers["X-Backend-Instance"]
+        assert instance == client.get("/api/tasks").headers["X-Backend-Instance"]
+        assert host not in instance
+        return instance
+
+    assert probe("backend-a") == probe("backend-a") != probe("backend-b")

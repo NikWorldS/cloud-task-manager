@@ -1,0 +1,66 @@
+#cloud-config
+ssh_pwauth: false
+ssh_authorized_keys:
+  - ${jsonencode(ssh_public_key)}
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - python3
+  - ca-certificates
+
+write_files:
+%{ for name, payload in files }
+  - path: /opt/task-monitor/${name}
+    permissions: "0644"
+    encoding: gzip+base64
+    content: "${payload}"
+%{ endfor }
+  - path: /etc/systemd/system/task-monitor.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Task manager monitoring
+      Requires=docker.service
+      After=docker.service network-online.target
+      Wants=network-online.target
+      RequiresMountsFor=/srv/monitor-data
+
+      [Service]
+      WorkingDirectory=/opt/task-monitor
+      RuntimeDirectory=task-monitor
+      RuntimeDirectoryMode=0700
+      UMask=0077
+      ExecStart=/usr/bin/python3 cloud/start.py ${secret_id} ${mode}
+      ExecStop=/usr/bin/docker compose --profile mailpit down
+      Restart=always
+      RestartSec=30
+      TimeoutStopSec=90
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - |
+      set -eu
+      disk=/dev/disk/by-id/virtio-monitor-data
+      udevadm settle
+      test -b "$disk"
+      if fs=$(blkid -p -s TYPE -o value "$disk"); then
+        test "$fs" = ext4
+      else
+        test "$?" = 2
+        signatures=$(wipefs --noheadings --output TYPE "$disk")
+        test -z "$signatures"
+        mkfs.ext4 -L task-monitor "$disk"
+      fi
+      mkdir -p /srv/monitor-data
+      echo "$disk /srv/monitor-data ext4 defaults,nofail 0 2" >> /etc/fstab
+      mount /srv/monitor-data
+      mountpoint -q /srv/monitor-data
+      install -d -o 65534 -g 65534 -m 0750 /srv/monitor-data/prometheus
+      install -d -o 472 -g 0 -m 0750 /srv/monitor-data/grafana
+      ln -s /run/task-monitor /opt/task-monitor/secrets
+      systemctl daemon-reload
+      systemctl enable --now docker.service
+      systemctl enable --now task-monitor.service

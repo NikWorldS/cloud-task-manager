@@ -1,0 +1,10 @@
+**
+!backend/
+!backend/**/*.py
+!backend/requirements.txt
+backend/tests/
+!frontend/
+!frontend/**
+**/.env*
+**/*.pem
+**/*.key

@@ -1,15 +1,22 @@
-cloud_id   = "replace-me"
-folder_id  = "replace-me"
-zone       = "ru-central1-a"
+cloud_id    = "replace-me"
+folder_id   = "replace-me"
+zone                  = "ru-central1-a"
+secondary_zone        = "ru-central1-d"
+subnet_cidr           = "10.20.10.0/24"
+secondary_subnet_cidr = "10.20.11.0/24"
 bucket_name = "replace-with-globally-unique-name"
 
-# Optional; prefer YC_TOKEN/Yandex provider credential discovery.
-# iam_token = "do-not-commit"
+# Optional when HDD quota is insufficient in either backend zone.
+# backend_disk_type = "network-ssd"
 
-# Object Storage provider credentials are configured outside this file:
-# - use a Yandex shared credentials file, or
-# - use the provider storage credential variables documented for provider 0.130.
-# Do not add S3 access keys here or commit them to Terraform state/source control.
-
-# Optional public SSH key. Leaving this empty and relying on the SG blocks SSH.
+# Authenticate outside Terraform with YC_TOKEN (see README).
+# SSH is off by default. A public key enables access from subnet_cidr.
+# Optionally allow one additional trusted administrator IP.
 # ssh_public_key = "ssh-ed25519 AAAA..."
+# ssh_admin_cidr = "203.0.113.10/32"
+
+# ydb_deletion_protection = true
+
+# Optional paid monitoring VM and separate data disk. Requires SSH settings above.
+# monitoring_secret_id = "your-lockbox-secret-id"
+# monitoring_gmail = false

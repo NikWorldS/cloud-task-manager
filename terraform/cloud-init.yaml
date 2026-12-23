@@ -1,14 +1,36 @@
 #cloud-config
+%{ if ssh_public_key != "" }
+ssh_authorized_keys:
+  - ${jsonencode(ssh_public_key)}
+%{ endif }
+ssh_pwauth: false
 package_update: true
 packages:
   - python3
-  - python3-venv
+  - python3-venv%{ if monitoring }
+  - nginx-light
+  - prometheus-node-exporter%{ endif }
 
-write_files:
-  - path: /opt/task-manager/backend/app.py
+write_files:%{ if monitoring }
+  - path: /etc/nginx/conf.d/task-metrics.conf
     permissions: "0644"
-    encoding: b64
-    content: ${base64encode(app_source)}
+    content: |
+      server {
+        listen 9101;
+        location = /metrics {
+          proxy_pass http://127.0.0.1:8080/metrics;
+        }
+        location = /health {
+          proxy_pass http://127.0.0.1:8080/health;
+        }
+        location / { return 404; }
+      }%{ endif }
+%{ for path, content in backend_sources }
+  - path: /opt/task-manager/backend/${path}
+    permissions: "0644"
+    encoding: gzip+base64
+    content: "${content}"
+%{ endfor }
   - path: /opt/task-manager/backend/requirements.txt
     permissions: "0644"
     encoding: b64
@@ -27,13 +49,20 @@ write_files:
 
       [Service]
       Type=simple
+      User=task-manager
+      Group=task-manager
+      NoNewPrivileges=true
+      PrivateTmp=true
+      ProtectSystem=strict
+      ProtectHome=true
+      Environment=PYTHONDONTWRITEBYTECODE=1
       WorkingDirectory=/opt/task-manager
       Environment=PORT=8080
       Environment=YDB_ENDPOINT=${ydb_endpoint}
       Environment=YDB_DATABASE=${ydb_database}
       Environment=YDB_METADATA_CREDENTIALS=1
       Environment=STATIC_BASE_URL=${static_base}
-      ExecStart=/opt/task-manager/.venv/bin/gunicorn --bind 0.0.0.0:8080 --workers 2 backend.app:app
+      ExecStart=/opt/task-manager/.venv/bin/gunicorn --config backend/gunicorn_conf.py --bind 0.0.0.0:8080 --workers 2 backend.app:app
       Restart=always
       RestartSec=5
 
@@ -41,7 +70,17 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
-  - [sh, -c, "python3 -m venv /opt/task-manager/.venv"]
-  - [sh, -c, "/opt/task-manager/.venv/bin/pip install --disable-pip-version-check -r /opt/task-manager/backend/requirements.txt"]
-  - [systemctl, daemon-reload]
-  - [systemctl, enable, --now, task-manager.service]
+  - |
+      set -eu
+      if ! id -u task-manager >/dev/null 2>&1; then
+        useradd --system --user-group --no-create-home --shell /usr/sbin/nologin task-manager
+      fi
+      python3 -m venv /opt/task-manager/.venv
+      /opt/task-manager/.venv/bin/python -m pip install --disable-pip-version-check -r /opt/task-manager/backend/requirements.txt
+      /opt/task-manager/.venv/bin/python -m pip check
+      systemctl daemon-reload
+      systemctl enable --now task-manager.service
+      systemctl is-active --quiet task-manager.service%{ if monitoring }
+      nginx -t
+      systemctl enable --now prometheus-node-exporter.service nginx.service
+      systemctl reload nginx.service%{ endif }

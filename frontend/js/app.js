@@ -1,82 +1,81 @@
 const form = document.querySelector("#task-form");
 const input = document.querySelector("#task-title");
 const list = document.querySelector("#tasks");
-const status = document.querySelector("#status");
+const message = document.querySelector("#status");
+const refresh = document.querySelector("#refresh");
+const submit = form.querySelector("button");
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || `Request failed: ${response.status}`);
+let generation = 0;
+let saving = false;
+let ready = false;
+let draftVersion = 0;
+
+function controls() {
+  submit.disabled = saving || !ready;
+  refresh.disabled = saving;
+  for (const control of list.querySelectorAll("input, button")) {
+    control.disabled = saving || !ready;
   }
-  return response.status === 204 ? null : response.json();
-}
-
-function render(tasks) {
-  list.replaceChildren();
-  tasks.forEach((task) => {
-    const item = document.createElement("li");
-    if (task.completed) item.classList.add("done");
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = task.completed;
-    checkbox.addEventListener("change", () =>
-      update(task.id, { completed: checkbox.checked }).catch(showError)
-    );
-
-    const title = document.createElement("span");
-    title.textContent = task.title;
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "secondary";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => deleteTask(task.id).catch(showError));
-
-    item.append(checkbox, title, remove);
-    list.append(item);
-  });
-}
-
-function showError(error) {
-  status.textContent = error.message;
 }
 
 async function load() {
+  if (saving) return;
+  const request = ++generation;
+  ready = false;
+  controls();
+  message.textContent = "Loading tasks…";
   try {
-    render(await api("/api/tasks"));
-    status.textContent = "";
+    const tasks = await taskApi.list();
+    if (request !== generation) return;
+    list.replaceChildren(...tasks.map(task => taskRow(task, save)));
+    ready = true;
+    message.textContent = tasks.length ? "" : "No tasks yet.";
   } catch (error) {
-    showError(error);
+    if (request !== generation) return;
+    message.textContent = "Could not load tasks. Use Refresh to retry.";
+  } finally {
+    if (request === generation) controls();
   }
 }
 
-async function update(id, changes) {
-  await api(`/api/tasks/${encodeURIComponent(id)}`, {
-    method: "PUT",
-    body: JSON.stringify(changes),
-  });
-  await load();
+// Allow typing during a write, but never overlap writes or replay an uncertain POST.
+async function save(action) {
+  if (saving || !ready) return;
+  saving = true;
+  controls();
+  message.textContent = "Saving…";
+  try {
+    await action();
+    message.textContent = list.childElementCount ? "" : "No tasks yet.";
+  } catch (error) {
+    if (!error.status || error.status >= 500 || error.status === 404) {
+      ready = false;
+      message.textContent = "Could not confirm the change. Refresh to check before retrying.";
+    } else {
+      message.textContent = error.message;
+    }
+  } finally {
+    saving = false;
+    controls();
+  }
 }
 
-async function deleteTask(id) {
-  await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
-  await load();
-}
-
-form.addEventListener("submit", async (event) => {
+input.addEventListener("input", () => draftVersion++);
+form.addEventListener("submit", event => {
   event.preventDefault();
-  try {
-    await api("/api/tasks", { method: "POST", body: JSON.stringify({ title: input.value }) });
-    input.value = "";
-    await load();
-  } catch (error) {
-    showError(error);
+  if (saving || !ready) return;
+  const title = input.value.trim();
+  if (!title) {
+    message.textContent = "Enter a task title.";
+    return;
   }
+  const version = draftVersion;
+  save(async () => {
+    const task = await taskApi.create(title);
+    list.append(taskRow(task, save));
+    if (version === draftVersion) input.value = "";
+  });
 });
 
+refresh.addEventListener("click", load);
 load();

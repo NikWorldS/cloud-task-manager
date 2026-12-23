@@ -1,0 +1,27 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: task-manager-email
+    receivers:
+      - uid: tm-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: $ALERT_EMAIL
+          subject: '[{{ .Status | toUpper }}] Cloud Task Manager - {{ .CommonLabels.alertname }}'
+          message: |
+            {{ range .Alerts }}
+            {{ .Labels.alertname }} ({{ .Labels.severity }}){{ with .Labels.replica }} · {{ . }}{{ end }}
+            {{ if eq .Status "resolved" }}Recovered at {{ .EndsAt | tz "Asia/Yekaterinburg" | date "02.01.2006 15:04:05 MST" }}{{ else }}{{ .Annotations.summary }}{{ end }}
+            Started at {{ .StartsAt | tz "Asia/Yekaterinburg" | date "02.01.2006 15:04:05 MST" }}
+            {{ with .DashboardURL }}Dashboard (SSH tunnel required) {{ . }}{{ end }}
+            {{ end }}
+
+# This local Grafana instance is dedicated to the task manager.
+policies:
+  - orgId: 1
+    receiver: task-manager-email
+    group_by: [alertname, grafana_folder]
+    group_wait: 10s
+    group_interval: 30s
+    repeat_interval: 4h

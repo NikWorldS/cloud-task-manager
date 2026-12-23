@@ -1,0 +1,327 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: task-manager
+    folder: Cloud Task Manager
+    interval: 30s
+    rules:
+      - uid: tm-web
+        title: ApplicationUnavailable
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 1
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "The home page failed its HTTP check. Check Gunicorn and the web logs."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_success{job="http-probe",check="web"}'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-db
+        title: DatabaseUnavailable
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 8
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "The readiness endpoint returned HTTP 503. Check YDB credentials, connectivity and table access."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_http_status_code{job="http-probe",check="database"} == bool 503'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-up
+        title: MetricsUnavailable
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        dashboardUid: task-manager
+        panelId: 3
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "Prometheus cannot scrape all required targets. Inspect the Targets page."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'min(up{job=~"task-manager|node|blackbox|http-probe|public-api"}) * (count(up{job=~"task-manager|node|blackbox|http-probe|public-api"}) == bool (5 + 4 * scalar(count(up{job="prometheus",deployment="cloud"}) or vector(0)))) or vector(0)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-errors
+        title: HighServerErrorRate
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 5
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "More than 5% of API responses were 5xx over five minutes."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: '100 * (sum(rate(http_requests_total{job="task-manager",route=~"/api/.*",status=~"5.."}[5m])) or vector(0)) / clamp_min((sum(rate(http_requests_total{job="task-manager",route=~"/api/.*"}[5m])) or vector(0)), 1e-9)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [5]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-p95
+        title: HighLatency
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 6
+        labels: {service: task-manager, severity: warning}
+        annotations:
+          summary: "API p95 latency exceeds one second. Compare with YDB latency."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="task-manager",route=~"/api/.*"}[5m])))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-cpu
+        title: HighCPUUsage
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 7
+        labels: {service: task-manager, severity: warning}
+        annotations:
+          summary: "Linux CPU utilization exceeds 85%."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: '100 * (1 - avg by (replica) (rate(node_cpu_seconds_total{job="node",mode="idle"}[2m])))'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [85]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-ram
+        title: HighMemoryUsage
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 7
+        labels: {service: task-manager, severity: warning}
+        annotations:
+          summary: "Linux memory utilization exceeds 90%."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: '100 * (1 - node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"})'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [90]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-partial
+        title: BackendDegraded
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 15
+        labels: {service: task-manager, severity: warning}
+        annotations:
+          summary: "One backend is not ready. Other replicas are still serving."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_success{job="http-probe",check="database"} and on() (max(probe_success{job="http-probe",check="database"}) == 1)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-down
+        title: NoBackendReady
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 15
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "No backend passed readiness. Check both hosts and shared YDB access."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'max(probe_success{job="http-probe",check="database"})'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
+      - uid: tm-api
+        title: PublicApiUnavailable
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        dashboardUid: task-manager
+        panelId: 18
+        labels: {service: task-manager, severity: critical}
+        annotations:
+          summary: "GET /api/tasks failed through the public load balancer for one minute. Check ALB targets and YDB."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 'probe_success{job="public-api"}'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+                  operator: {type: and}
+                  reducer: {type: last}
+                  query: {params: [B]}
+                  type: query
